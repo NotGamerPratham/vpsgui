@@ -70,7 +70,7 @@ locked out.
 | GET | `/api/v1/docker/containers` | containers from the Docker socket |
 | POST | `/api/v1/docker/containers/action` | run an action on a container (verbs are validated against a fixed list) |
 | GET | `/api/v1/docker/images` | local images |
-| POST | `/api/v1/docker/images/action` | image actions |
+| POST | `/api/v1/docker/images/action` | `remove` an image, or `pull` one (only images listed in the catalog; others get `403`) |
 
 ## Files
 

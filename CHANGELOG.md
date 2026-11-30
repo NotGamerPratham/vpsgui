@@ -13,7 +13,7 @@ Components carry their own version numbers today:
 
 | Component | Version | Where it is defined |
 |---|---|---|
-| Agent | 1.6.0 | `AGENT_VERSION` in `agent/server.js` |
+| Agent | 1.7.0 | `AGENT_VERSION` in `agent/server.js` |
 | Node SDK and CLI (`vpsgui`) | 1.2.0 | `sdk/node/package.json` |
 | Console | 1.0.0 | `package.json` |
 | Website | 1.0.0 | `website/package.json` |
@@ -21,6 +21,14 @@ Components carry their own version numbers today:
 ## [Unreleased]
 
 ### Added
+- **Catalog: Download to server.** Each container image in the catalog now has a button that makes
+  the agent run `docker pull` on the host, in place of copying a command into a terminal. The agent
+  accepts only images that are in its own catalog (anything else gets a 403), refuses a second download
+  of the same image while one is running, and reports plain-language errors such as "Docker is not
+  installed on this server". The card shows an "On server" badge only for an image the agent actually
+  listed, and the list is re-read after a download rather than assumed. Entries that are not a single
+  image (OS cloud images, VM appliances, stacks) keep a "Copy install cmd" button, and the run command
+  can still be copied from the image cards.
 - **Dashboard: "Needs attention" strip.** One place that lists what currently needs a person: CPU,
   memory, swap, disk-wait and temperature pressure, nearly full disks (warning at 80 percent, critical
   at 90), failed systemd units, failing and degraded health checks, and restarting or dead containers.
@@ -29,6 +37,7 @@ Components carry their own version numbers today:
   and **Services and health** cards, all read from the agent every 15 seconds.
 
 ### Changed
+- **Agent 1.7.0:** `POST /api/v1/docker/images/action` accepts `pull` in addition to `remove`.
 - **Console font is now Calibri only** (`Calibri, Carlito, sans-serif`). JetBrains Mono, Fira Code and
   the Google Fonts request are gone, so the console loads no web fonts at all. Calibri comes from the
   operating system; Carlito is the metric-compatible open clone Linux systems ship. `font-mono` and

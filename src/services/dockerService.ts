@@ -44,6 +44,25 @@ class DockerService {
   }
 
   /**
+   * Download a catalog image onto the host (docker pull).
+   *
+   * The agent only accepts images that are in its catalog, so this cannot be used to fetch an
+   * arbitrary image. A large image can take minutes, hence the long timeout, which stays under the
+   * 310s the nginx proxy waits for the agent.
+   */
+  async pullImage(image: string): Promise<{ success: boolean; output: string }> {
+    try {
+      return await apiClient.post<{ success: boolean; output: string }>(
+        '/docker/images/action',
+        { id: image, action: 'pull' },
+        305000
+      );
+    } catch (e) {
+      return { success: false, output: describeError(e) };
+    }
+  }
+
+  /**
    * Remove a local image.
    *
    * `force` is opt-in: without it docker refuses to remove an image still referenced by a

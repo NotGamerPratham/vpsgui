@@ -867,6 +867,52 @@ describe('agent: backups, deployments and image removal', () => {
   it('accepts a well-formed image reference', async () => {
     expect((await post('docker/images/action', { id: 'nginx:alpine', action: 'remove' })).status).toBe(200);
   });
+
+  describe('catalog download (docker pull)', () => {
+    it('refuses to pull an image that is not in the catalog', async () => {
+      // An image reference is a network address. Only catalog entries may be fetched, so a caller
+      // cannot make the agent pull whatever they name from whichever registry they name.
+      for (const id of ['alpine:3.20', 'evil.example.com/miner:latest', 'nginx:not-the-catalog-tag']) {
+        const res = await post('docker/images/action', { id, action: 'pull' });
+        expect(res.status, id).toBe(403);
+        expect((await res.json()).success).toBe(false);
+      }
+    });
+
+    it.each([
+      ['shell metacharacters', { id: 'nginx:stable-alpine; rm -rf /', action: 'pull' }],
+      ['an option-looking id', { id: '--help', action: 'pull' }],
+      ['a missing id', { action: 'pull' }],
+      ['a non-string id', { id: ['nginx:stable-alpine'], action: 'pull' }],
+    ])('rejects a pull with %s before it reaches docker', async (_label, body) => {
+      expect((await post('docker/images/action', body)).status).toBe(400);
+    });
+
+    it('does not widen the other actions: only remove and pull exist', async () => {
+      for (const action of ['push', 'save', 'build', 'prune', 'rmi']) {
+        expect((await post('docker/images/action', { id: 'nginx:stable-alpine', action })).status, action).toBe(400);
+      }
+    });
+
+    it('needs the agent token like every other endpoint', async () => {
+      const res = await fetch(`${BASE}/api/v1/docker/images/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'nginx:stable-alpine', action: 'pull' }),
+      });
+      expect(res.status).toBe(401);
+    });
+
+    it('can pull every image the catalog advertises: each reference passes the id check', async () => {
+      // If a catalog entry had an image the validator rejects, its Download button would always 400.
+      const items = await (await fetch(`${BASE}/api/v1/catalog`, { headers: AUTH })).json();
+      const images = items.map((i: { image?: string }) => i.image).filter(Boolean) as string[];
+      expect(images.length).toBeGreaterThan(20);
+      for (const image of images) {
+        expect(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(image), `${image} would be rejected as invalid`).toBe(true);
+      }
+    });
+  });
 });
 
 describe('agent: file upload', () => {

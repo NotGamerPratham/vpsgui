@@ -34,7 +34,7 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
-const AGENT_VERSION = '1.6.0';
+const AGENT_VERSION = '1.7.0';
 
 const PORT = Number.parseInt(process.env.PORT || '46509', 10);
 // Bind to loopback by default. The agent grants root-equivalent control of the host, so it must not
@@ -2128,6 +2128,18 @@ const CATALOG_ITEMS = [
   rating: null,
   ...item,
 }));
+
+/**
+ * Images the catalog can download to this host.
+ *
+ * An image reference is a network address: pulling an arbitrary one would make this agent fetch
+ * whatever a caller names from whichever registry they name. The catalog is the only list the
+ * operator has been shown, so it is the only list that can be pulled, matched exactly.
+ */
+const CATALOG_IMAGES = new Set(CATALOG_ITEMS.map((item) => item.image).filter(Boolean));
+
+/** Catalog images currently being pulled, so a double click cannot start the same download twice. */
+const pullsInFlight = new Set();
 
 /**
  * Features that need persistent state or an orchestration backend the agent does not have.
@@ -4425,7 +4437,7 @@ async function handleRequest(req, res)
     return;
   }
 
-  // ---- Docker image removal ----
+  // ---- Docker image removal and catalog download ----
   if (method === 'POST' && pathname === '/api/v1/docker/images/action') {
     const parsed = await parseJsonBody(req, 16 * 1024);
     if (parsed.error) {
@@ -4433,10 +4445,44 @@ async function handleRequest(req, res)
       return;
     }
     const { id, action, force } = parsed.body;
-    if (action !== 'remove' || typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(id)) {
+    if ((action !== 'remove' && action !== 'pull') || typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(id)) {
       sendJson(res, 400, { success: false, output: 'Invalid action or image id' });
       return;
     }
+
+    if (action === 'pull') {
+      if (!CATALOG_IMAGES.has(id)) {
+        sendJson(res, 403, { success: false, output: 'Only images listed in the catalog can be downloaded.' });
+        return;
+      }
+      if (pullsInFlight.has(id)) {
+        sendJson(res, 409, { success: false, output: `${id} is already being downloaded.` });
+        return;
+      }
+      pullsInFlight.add(id);
+      try {
+        // execFile, no shell: the image name is data, never a command. Bounded by the same limit as a
+        // package install, which the nginx proxy timeout is sized to outlast.
+        const output = await runCombined('docker', ['pull', '--', id], { timeout: INSTALL_TIMEOUT_MS });
+        // docker prints a line per layer; the last few say whether it finished and what was fetched.
+        sendJson(res, 200, { success: true, output: output.trim().split(/\r?\n/).slice(-6).join('\n') });
+      } catch (e) {
+        // Say what is wrong in words an operator can act on, not "spawn docker ENOENT".
+        let output;
+        if (e && e.code === 'ENOENT') {
+          output = "Docker is not installed on this server, or it is not on the agent's PATH.";
+        } else if (e && e.killed) {
+          output = `Timed out after ${Math.round(INSTALL_TIMEOUT_MS / 60000)} minutes. Try again: layers already downloaded are kept, so it resumes.`;
+        } else {
+          output = execErrorPayload(e);
+        }
+        sendJson(res, 200, { success: false, output });
+      } finally {
+        pullsInFlight.delete(id);
+      }
+      return;
+    }
+
     try {
       // -f is opt-in: without it docker refuses to remove an image still used by a container.
       const args = force === true ? ['rmi', '-f', '--', id] : ['rmi', '--', id];

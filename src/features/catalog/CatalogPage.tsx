@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Box, Search, ShieldCheck, Copy, Check } from 'lucide-react';
+import { Box, Search, ShieldCheck, Copy, Check, Download, Loader2, AlertTriangle, HardDrive } from 'lucide-react';
 import { Card } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Badge } from '../../components/ui/badge';
 import { catalogService } from '../../services/catalogService';
+import { dockerService } from '../../services/dockerService';
 import { CatalogItem, CatalogCategory } from '../../types/catalog';
+import type { DockerImageItem } from '../../types/docker';
 import { copyToClipboard } from '../../lib/clipboard';
+import { downloadLabel, isDownloadable, isOnServer, type PullState } from './catalogLogic';
 
 export function CatalogPage() {
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
@@ -18,9 +21,35 @@ export function CatalogPage() {
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // null until read, and null again if the agent could not list images: unknown, not "none".
+  const [localImages, setLocalImages] = useState<DockerImageItem[] | null>(null);
+  const [pulls, setPulls] = useState<Record<string, PullState>>({});
+
+  const loadImages = useCallback(async () => {
+    const { images, error } = await dockerService.fetchImages();
+    setLocalImages(error ? null : images);
+  }, []);
+
   useEffect(() => {
     catalogService.fetchCatalog().then(setCatalogItems);
-  }, []);
+    void loadImages();
+  }, [loadImages]);
+
+  /**
+   * Downloads the image onto the host through the agent (docker pull), so nothing has to be copied
+   * into a terminal. The result shown is the agent's own output, and "On server" is re-read from the
+   * agent afterwards rather than assumed from a success flag.
+   */
+  const download = async (item: CatalogItem) => {
+    if (!item.image || pulls[item.id]?.phase === 'pulling') return;
+    setPulls((p) => ({ ...p, [item.id]: { phase: 'pulling' } }));
+    const res = await dockerService.pullImage(item.image);
+    setPulls((p) => ({
+      ...p,
+      [item.id]: { phase: res.success ? 'done' : 'failed', message: res.output },
+    }));
+    if (res.success) void loadImages();
+  };
 
   /**
    * The command that actually deploys an item.
@@ -149,29 +178,75 @@ export function CatalogPage() {
               </div>
             </div>
 
-            <div className="border-t border-border/60 pt-3 flex items-center justify-between gap-2">
-              {/* Shows the publisher and image reference - facts the catalog actually carries.
-                  Star ratings and deploy counts would need a registry the agent does not query,
-                  and `downloadsCount.toLocaleString()` threw outright once they became null. */}
-              <div className="flex items-center space-x-1.5 text-[11px] text-muted-foreground font-mono min-w-0">
-                {item.official && <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
-                <span className="truncate" title={item.image || item.publisher}>
-                  {item.image || item.publisher}
-                </span>
+            <div className="border-t border-border/60 pt-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                {/* Shows the publisher and image reference - facts the catalog actually carries.
+                    Star ratings and deploy counts would need a registry the agent does not query,
+                    and `downloadsCount.toLocaleString()` threw outright once they became null. */}
+                <div className="flex items-center space-x-1.5 text-[11px] text-muted-foreground font-mono min-w-0">
+                  {item.official && <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                  <span className="truncate" title={item.image || item.publisher}>
+                    {item.image || item.publisher}
+                  </span>
+                </div>
+
+                {isDownloadable(item) ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {/* Still available: someone may want to run it on a different machine. */}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => copyRunCommand(item)}
+                      aria-label={`Copy the run command for ${item.name}`}
+                      title="Copy the run command"
+                      className="h-8 w-8 p-0"
+                    >
+                      {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pulls[item.id]?.phase === 'pulling'}
+                      onClick={() => download(item)}
+                      className="gap-1.5 text-xs"
+                    >
+                      {pulls[item.id]?.phase === 'pulling' ? (
+                        <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download aria-hidden className="h-3.5 w-3.5" />
+                      )}
+                      <span>{downloadLabel(pulls[item.id]?.phase ?? 'idle', isOnServer(item.image, localImages))}</span>
+                    </Button>
+                  </div>
+                ) : (
+                  /* Not a single container image (an OS cloud image, a VM appliance or a multi-service
+                     stack), so there is nothing the agent can pull: the command is the install. */
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!commandFor(item)}
+                    onClick={() => copyRunCommand(item)}
+                    className="gap-1.5 text-xs shrink-0"
+                  >
+                    {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedId === item.id ? 'Copied' : 'Copy install cmd'}</span>
+                  </Button>
+                )}
               </div>
 
-              {/* Copies the exact command instead of a "Deploy" button that never had a handler
-                  and no agent endpoint behind it. */}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!commandFor(item)}
-                onClick={() => copyRunCommand(item)}
-                className="gap-1.5 text-xs shrink-0"
-              >
-                {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copiedId === item.id ? 'Copied' : 'Copy run cmd'}</span>
-              </Button>
+              {isOnServer(item.image, localImages) === true && pulls[item.id]?.phase !== 'failed' ? (
+                <p className="flex items-center gap-1.5 text-[11px] text-emerald-400">
+                  <HardDrive aria-hidden className="h-3 w-3" />
+                  On server
+                </p>
+              ) : null}
+
+              {pulls[item.id]?.phase === 'failed' ? (
+                <p role="alert" className="flex items-start gap-1.5 text-[11px] text-rose-400">
+                  <AlertTriangle aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span className="break-words">{pulls[item.id]?.message || 'The download failed.'}</span>
+                </p>
+              ) : null}
             </div>
           </Card>
         ))}

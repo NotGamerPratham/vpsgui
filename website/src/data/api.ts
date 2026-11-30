@@ -38,7 +38,7 @@ export const endpointGroups: EndpointGroup[] = [
       { method: 'GET', path: '/docker/containers', summary: 'Containers with state, image and ports.' },
       { method: 'POST', path: '/docker/containers/action', summary: 'Start, stop, restart or remove a container.' },
       { method: 'GET', path: '/docker/images', summary: 'Local images with tags, size and digest.' },
-      { method: 'POST', path: '/docker/images/action', summary: 'Remove an image, optionally forced.' },
+      { method: 'POST', path: '/docker/images/action', summary: 'Remove an image (optionally forced), or download a catalog image to the host.' },
     ],
   },
   {
