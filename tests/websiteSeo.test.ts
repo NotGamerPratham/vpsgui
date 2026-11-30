@@ -167,6 +167,24 @@ describe('machine-readable site files', () => {
   });
 });
 
+describe('deployment', () => {
+  const wf = read('.github/workflows/website.yml');
+
+  it('uploads hidden files, or /.well-known/security.txt never reaches the site', () => {
+    // Regression: upload-artifact drops dot-folders by default, so the file was built and tested yet
+    // returned 404 in production.
+    expect(wf).toMatch(/uses: actions\/upload-artifact@v4[\s\S]*?include-hidden-files: true/);
+  });
+
+  it('fails the deploy if any built file did not arrive', () => {
+    expect(wf).toMatch(/built file did not reach the site/);
+  });
+
+  it('ships the dot-folder in the first place', () => {
+    expect(existsSync(pub('.well-known/security.txt'))).toBe(true);
+  });
+});
+
 describe('structured data', () => {
   it('no longer claims Node.js is required, which the packages bundle', () => {
     const req = /softwareRequirements: '([^']+)'/.exec(SEO_SRC)?.[1] ?? '';

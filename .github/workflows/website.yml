@@ -86,6 +86,9 @@ jobs:
           name: website-dist
           path: website/dist
           if-no-files-found: error
+          # Off by default since upload-artifact v4.4: dot-folders are silently dropped. That removed
+          # /.well-known/security.txt from the deployed site while the build and every test passed.
+          include-hidden-files: true
 
   deploy:
     name: Publish to gh-pages
@@ -118,6 +121,11 @@ jobs:
             ! -name .git ! -name CNAME ! -name apt ! -name rpm ! -name key.gpg ! -name vpsgui.repo \
             -exec rm -rf {} +
           cp -a dist/. site/
+          # Every built file must have arrived, hidden ones included. A file that is built, tested and
+          # then silently dropped on the way here is the worst kind of 404, so fail before publishing.
+          ( cd dist && find . -type f ) | while read -r f; do
+            test -f "site/${f}" || { echo "built file did not reach the site: ${f}"; exit 1; }
+          done
           touch site/.nojekyll   # serve files as-is; Jekyll would drop anything starting with _
 
       - name: Push
