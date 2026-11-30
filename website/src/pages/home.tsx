@@ -7,6 +7,7 @@ import { Limits } from '@/components/sections/limits';
 import { Quickstart } from '@/components/sections/quickstart';
 import { SdkShowcase } from '@/components/sections/sdk-showcase';
 import { SecurityPreview } from '@/components/sections/security-preview';
+import { Sponsor } from '@/components/sections/sponsor';
 import { usePageMeta } from '@/hooks/use-page-meta';
 
 export default function HomePage() {
@@ -22,6 +23,7 @@ export default function HomePage() {
       <SecurityPreview />
       <Faq />
       <Community />
+      <Sponsor />
       <Cta />
     </>
   );

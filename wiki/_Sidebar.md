@@ -21,6 +21,7 @@
 - [[Troubleshooting]]
 - [[FAQ]]
 - [[Development]]
+- [[Sponsors]]
 
 ---
 [Repository](https://github.com/NotGamerPratham/vpsgui) ·

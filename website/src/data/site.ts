@@ -15,6 +15,19 @@ export const site = {
     name: 'NotGamerPratham',
     url: 'https://notgamerpratham.com',
   },
+  /**
+   * Hosting sponsor. NGP Cloud is run by the project's author, so the page says so rather than
+   * letting it read as an independent endorsement. The logo is the SVG NGP Cloud publishes on its
+   * brand page (https://ngpcloud.in/brand), unmodified; its rules apply: at least 24px tall, clear
+   * space around it, never recoloured, stretched or given effects. BASE_URL keeps the path right
+   * under a sub-path such as the GitHub Pages /vpsgui/.
+   */
+  sponsor: {
+    name: 'NGP Cloud',
+    url: 'https://ngpcloud.in',
+    logo: `${import.meta.env.BASE_URL}sponsors/ngp-cloud.svg`,
+    blurb: 'Game server, VPS and Discord bot hosting, with servers in Mumbai.',
+  },
   license: {
     name: 'MIT',
     url: 'https://opensource.org/licenses/MIT',

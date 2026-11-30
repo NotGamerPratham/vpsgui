@@ -41,6 +41,14 @@ The packaging and verification status (which distributions have actually been te
 only been built) is kept on [[Linux Packaging|Linux-Packaging]]. Anything not listed there as tested
 has not been run.
 
+## Hosting sponsor
+
+<a href="https://ngpcloud.in"><img src="https://raw.githubusercontent.com/NotGamerPratham/vpsgui/main/website/public/sponsors/ngp-cloud.svg" alt="NGP Cloud" height="72" align="left" hspace="12" /></a>
+Hosting for VPSGUI is sponsored by [NGP Cloud](https://ngpcloud.in), which is run by the project's
+author. See [Sponsors](Sponsors) for the disclosure and ways to support the project.
+
+<br clear="left" />
+
 ## Project links
 
 [Source](https://github.com/NotGamerPratham/vpsgui) ·

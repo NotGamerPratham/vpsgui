@@ -58,7 +58,17 @@ export function SiteFooter() {
               {site.author.name}
             </a>
           </p>
-          <p>Not affiliated with any hosting provider.</p>
+          <p>
+            Hosting sponsored by{' '}
+            <a
+              href={site.sponsor.url}
+              target="_blank"
+              rel="sponsored noreferrer noopener"
+              className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            >
+              {site.sponsor.name}
+            </a>
+          </p>
         </div>
       </div>
     </footer>

@@ -282,6 +282,21 @@ telemetry = client.system.telemetry()
 
 ---
 
+## Hosting Sponsor
+
+<p align="center">
+  <a href="https://ngpcloud.in">
+    <img src="website/public/sponsors/ngp-cloud.svg" alt="NGP Cloud" height="96" />
+  </a>
+</p>
+
+Hosting for VPSGUI is sponsored by **[NGP Cloud](https://ngpcloud.in)**: game server, VPS and Discord
+bot hosting, with servers in Mumbai. NGP Cloud is run by VPSGUI's author, so this is a disclosure as
+much as a thank-you, not an independent endorsement. The logo is NGP Cloud's official file, used
+unmodified under its [brand guidelines](https://ngpcloud.in/brand).
+
+---
+
 ## 💖 Sponsor VPSGUI Development
 
 VPSGUI is 100% free and open-source software created and maintained by **[NotGamerPratham](https://notgamerpratham.com)**. If VPSGUI saves you time or powers your server infrastructure, consider sponsoring its ongoing development!

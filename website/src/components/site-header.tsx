@@ -50,7 +50,7 @@ export function SiteHeader() {
           <Logo />
         </Link>
 
-        <nav aria-label="Main" className="hidden items-center gap-6 md:flex">
+        <nav aria-label="Main" className="hidden items-center gap-4 md:flex lg:gap-6">
           {navLinks.map((link) => (
             <Link
               key={link.href}
@@ -67,14 +67,15 @@ export function SiteHeader() {
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search documentation"
-            className="hidden items-center gap-2 rounded-md border border-border/70 py-1.5 pl-2.5 pr-2 text-[0.8125rem] text-subtle transition-colors hover:text-foreground sm:flex"
+            // Icon-only until lg: the full label and key hint do not fit beside the nav at tablet widths.
+            className="hidden items-center gap-2 rounded-md border border-border/70 p-2 text-[0.8125rem] text-subtle transition-colors hover:text-foreground sm:flex lg:py-1.5 lg:pl-2.5 lg:pr-2"
           >
             <Search aria-hidden className="size-3.5" />
-            <span>Search</span>
+            <span className="hidden lg:inline">Search</span>
             {/* Rendered as the literal key, not a platform-detected glyph: sniffing the
                 user agent to choose between Cmd and Ctrl is wrong on every device that
                 lies about itself, and both bindings work regardless. */}
-            <kbd className="rounded border border-border/70 px-1 font-mono text-[10px]">/</kbd>
+            <kbd className="hidden rounded border border-border/70 px-1 font-mono text-[10px] lg:inline">/</kbd>
           </button>
 
           <ThemeToggle />
@@ -86,7 +87,7 @@ export function SiteHeader() {
             href={site.repo}
             target="_blank"
             rel="noreferrer noopener"
-            className="hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
+            className="hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground lg:inline-flex"
           >
             <Star aria-hidden className="size-3.5" />
             Star
