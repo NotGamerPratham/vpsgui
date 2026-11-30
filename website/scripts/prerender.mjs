@@ -123,8 +123,8 @@ function buildHead(html, seo)
   out = replaceMeta(out, 'name', 'twitter:description', seo.description);
   out = replaceCanonical(out, seo.canonical);
   // Share-card images must be absolute URLs for unfurlers, and must follow the site URL.
-  out = replaceMeta(out, 'property', 'og:image', `${SITE_URL}/og.svg`);
-  out = replaceMeta(out, 'name', 'twitter:image', `${SITE_URL}/og.svg`);
+  out = replaceMeta(out, 'property', 'og:image', `${SITE_URL}/og.png`);
+  out = replaceMeta(out, 'name', 'twitter:image', `${SITE_URL}/og.png`);
 
   if (seo.jsonLd?.length) {
     const ld = `<script type="application/ld+json" id="route-jsonld">${jsonLdSafe(
@@ -194,15 +194,16 @@ if (existsSync(robotsPath)) {
   );
 }
 
-/* --- sitemap.xml ---------------------------------------------------------- */
+/* --- sitemap.xml ----------------------------------------------------------
 
-const today = new Date().toISOString().slice(0, 10);
+   No <lastmod>. It used to carry the build date for every URL, which is not when any page last
+   changed; Google learns to ignore the lastmod of a site that reports a changed date on every
+   deploy, and a wrong value is worse than none. */
 
 const urls = routeSeo
   .map(
     (seo) => `  <url>
     <loc>${attr(seo.canonical)}</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>${seo.changefreq}</changefreq>
     <priority>${seo.priority}</priority>
   </url>`,

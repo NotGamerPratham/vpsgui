@@ -10,10 +10,14 @@
       content="VPSGUI is an open-source, self-hosted control plane for Linux servers and Docker. Real telemetry from /proc, a host terminal, file manager, firewall, secrets and backups - no mock data, MIT licensed."
     />
     <meta name="author" content="NotGamerPratham" />
+    <!-- Let Google show large image previews and full-length snippets. These are the defaults a site
+         has to opt into explicitly; leaving them out caps how the result can look. -->
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="theme-color" content="#161616" />
     <link rel="canonical" href="https://vpsgui.dev/" />
 
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="VPSGUI" />
     <meta property="og:title" content="VPSGUI - Open Infrastructure Workspace" />
     <meta
@@ -21,16 +25,28 @@
       content="Self-hosted control plane for Linux servers and Docker. Real telemetry, real shell, zero mock data. MIT licensed."
     />
     <meta property="og:url" content="https://vpsgui.dev/" />
-    <meta property="og:image" content="/og.svg" />
+    <!-- PNG, not SVG: Facebook, LinkedIn, X, Slack and Discord do not render SVG share images, so an
+         SVG here means no preview card at all. 1200x630 is the size every one of them asks for. -->
+    <meta property="og:image" content="/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="VPSGUI: run your Linux servers from a browser tab. A self-hosted control plane for Linux and Docker." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="VPSGUI - Open Infrastructure Workspace" />
     <meta
       name="twitter:description"
       content="Self-hosted control plane for Linux servers and Docker. Real telemetry, real shell, zero mock data. MIT licensed."
     />
-    <meta name="twitter:image" content="/og.svg" />
+    <meta name="twitter:image" content="/og.png" />
+    <meta name="twitter:image:alt" content="VPSGUI: run your Linux servers from a browser tab." />
+    <meta name="twitter:creator" content="@NotGamerPratham" />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Google builds the search-result favicon from a raster icon in a multiple of 48px. -->
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -64,7 +80,7 @@
     <div id="root"></div>
     <noscript>
       <div style="padding: 2rem; font-family: system-ui, sans-serif; color: #e2e8f0">
-        <h1>VPSGUI</h1>
+        <p style="font-size: 1.5rem; font-weight: 600">VPSGUI</p>
         <p>
           An open-source, self-hosted control plane for Linux servers and Docker.
           This page needs JavaScript, but the project does not —

@@ -110,3 +110,42 @@ interface: users' apt and dnf configuration points at it.
 The build was served from a sub-path and from the root in a browser: the home page, client-side
 navigation to `/docs`, a direct deep link to `/security` (with the correct canonical URL) and an
 unknown path (the not-found page) all work with no failed assets.
+
+## SEO
+
+What the site does, and the reasons, because each of these was a real defect once.
+
+| Area | What is in place |
+|---|---|
+| Share cards | `og:image` and `twitter:image` are a **1200x630 PNG** (`og.png`) with width, height, type and alt text. Facebook, LinkedIn, X, Slack and Discord do not render SVG previews. |
+| Crawling | `robots.txt` allows everything, including `/assets/`: Google needs the JS and CSS to render the page. The 404 page is `noindex`. |
+| Snippets | `robots` meta allows large image previews and full-length snippets. Titles are at most 60 characters and descriptions at most 160, each unique per page. |
+| Structure | Exactly one `<h1>` per page (the `<noscript>` fallback does not add a second). Every route is prerendered to real HTML. |
+| Structured data | JSON-LD for the software application (free, MIT, requirements, repository, releases), the website, the FAQ and, on inner pages, breadcrumbs and articles. The author links to real profiles. |
+| Sitemap | Four URLs, **no `lastmod`**: stamping the build date on every page is not a modification date, and search engines learn to ignore a site that does it. |
+| Icons | SVG favicon plus a 48px PNG (the size Google builds result favicons from), a 180px touch icon, 192 and 512px manifest icons, and `site.webmanifest`. |
+| Machine-readable | `llms.txt` (a plain summary and links for AI tools) and `/.well-known/security.txt` (RFC 9116, pointing at private vulnerability reporting). |
+| Redirects | `http` to `https`, `www` to the apex, and `vpsgui.com` / `vpsgui.online` to `vpsgui.dev` with path and query kept, all as 301s. |
+
+All of this is asserted in `tests/websiteSeo.test.ts`, which reads the real PNG headers rather than
+trusting file names, and fails a month **before** `security.txt` expires.
+
+### Regenerating the images
+
+The PNGs are committed and generated from the two SVGs:
+
+```bash
+cd website
+npm i --no-save @resvg/resvg-js geist
+node scripts/render-images.mjs
+```
+
+`--no-save` keeps the renderer out of `package.json` and the lockfile. Run it whenever `og.svg` or
+`favicon.svg` changes, and commit the result.
+
+### Things only the owner can do
+
+- **Google Search Console:** add `https://vpsgui.dev` as a property (a DNS TXT record verifies it) and
+  submit `https://vpsgui.dev/sitemap.xml`.
+- **Bing Webmaster Tools:** import the site from Search Console.
+- **`security.txt` renewal:** its `Expires` date is October 2027; extend it before then.

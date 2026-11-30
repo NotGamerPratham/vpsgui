@@ -1,0 +1,6 @@
+# RFC 9116. Report vulnerabilities privately; do not open a public issue.
+Contact: https://github.com/NotGamerPratham/vpsgui/security/advisories/new
+Expires: 2027-10-31T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://vpsgui.dev/.well-known/security.txt
+Policy: https://vpsgui.dev/security

@@ -30,6 +30,14 @@ const org = {
   '@id': `${SITE_URL}/#author`,
   name: site.author.name,
   url: site.author.url,
+  // Ties this entity to the author's real profiles so search engines can connect them. These are the
+  // links published on notgamerpratham.com, not guesses.
+  sameAs: [
+    'https://github.com/NotGamerPratham',
+    'https://www.youtube.com/@notgamerpratham',
+    'https://twitter.com/NotGamerPratham',
+    'https://linkedin.com/in/NotGamerPratham',
+  ],
 };
 
 const softwareApplication = {
@@ -41,7 +49,11 @@ const softwareApplication = {
   operatingSystem: 'Linux',
   description: site.description,
   url: SITE_URL,
-  downloadUrl: site.repo,
+  downloadUrl: `${site.repo}/releases/latest`,
+  installUrl: `${SITE_URL}/docs`,
+  codeRepository: site.repo,
+  image: `${SITE_URL}/og.png`,
+  sameAs: [site.repo],
   softwareVersion: site.version,
   license: site.license.url,
   author: org,
@@ -53,7 +65,8 @@ const softwareApplication = {
     price: '0',
     priceCurrency: 'USD',
   },
-  softwareRequirements: 'Node.js 18 or newer, Linux',
+  // The packages bundle Node.js 22, so a host Node is only needed when installing from source.
+  softwareRequirements: 'Linux with systemd and glibc 2.28 or newer (Debian 10, RHEL 8, Ubuntu 20.04 and later)',
 };
 
 const website = {
@@ -95,7 +108,7 @@ export const routeSeo: RouteSeo[] = [
     path: '/',
     title: 'VPSGUI - run your Linux servers from a browser tab',
     description:
-      'Open-source, self-hosted control plane for Linux servers and Docker. Live telemetry from /proc, a host shell, file manager, firewall, secrets and backups. MIT licensed, no account required.',
+      'Open-source, self-hosted control plane for Linux servers and Docker: /proc telemetry, host shell, file manager, firewall, secrets and backups. MIT licensed.',
     canonical: `${SITE_URL}/`,
     changefreq: 'weekly',
     priority: '1.0',
