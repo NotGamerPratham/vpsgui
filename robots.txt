@@ -1,0 +1,8 @@
+# https://notgamerpratham.github.io/vpsgui
+User-agent: *
+Allow: /
+
+# Nothing here is private, but these are build output, not content.
+Disallow: /assets/
+
+Sitemap: https://notgamerpratham.github.io/vpsgui/sitemap.xml
