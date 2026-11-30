@@ -1,0 +1,96 @@
+# CLI and SDKs
+
+Two official packages, both published as `vpsgui`: one on npm (CLI plus Node/TypeScript SDK), one on
+PyPI (CLI plus Python SDK). They are the **same CLI** and share `~/.vpsgui/config.json`, so it does
+not matter which one wins on your `PATH`.
+
+## Install
+
+```bash
+npm install -g vpsgui
+# or
+pip install vpsgui
+```
+
+## Log in
+
+```bash
+vpsgui login vps.example.com
+```
+
+`login` reads the agent token with echo off, verifies it against the agent, and only then writes it to
+disk with mode `0600`. Nothing is saved if the credentials do not work.
+
+Several hosts are several **profiles**; `--profile <name>` works on every command.
+
+In CI, skip the login and set environment variables. They take precedence over any saved profile and
+nothing touches the disk:
+
+```bash
+export VPSGUI_API_URL=https://vps.example.com/api/v1
+export VPSGUI_AGENT_TOKEN=...
+```
+
+## Commands
+
+```bash
+vpsgui status                      # CPU, memory, disk, failing checks
+vpsgui health                      # exits non-zero on a red check
+vpsgui ps                          # docker containers
+vpsgui ls /etc                     # list a directory on the host
+vpsgui exec 'systemctl status nginx'
+```
+
+`vpsgui health` is built for monitoring: use it as a cron job or CI gate.
+
+## Node.js / TypeScript SDK
+
+```typescript
+import { VpsguiClient } from 'vpsgui';
+
+const client = new VpsguiClient({
+  baseUrl: 'https://your-vps/api/v1',
+  token: process.env.VPSGUI_AGENT_TOKEN,
+});
+
+const nodes = await client.nodes.list();
+const containers = await client.docker.listContainers();
+const telemetry = await client.system.telemetry();
+```
+
+Full docs: [sdk/node/README.md](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/node/README.md).
+
+## Python SDK
+
+```python
+import os
+from vpsgui import VpsguiClient
+
+client = VpsguiClient(
+    base_url="https://your-vps/api/v1",
+    token=os.environ["VPSGUI_AGENT_TOKEN"],
+)
+
+nodes = client.nodes.list()
+containers = client.docker.list_containers()
+telemetry = client.system.telemetry()
+```
+
+Full docs: [sdk/python/README.md](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/python/README.md).
+
+## Security notes
+
+- The token you give an SDK or CLI is the **root-equivalent agent token**. Treat the config file and
+  any CI secret that holds it accordingly.
+- Prefer HTTPS base URLs. Over plain HTTP the token is readable on the network path.
+- The config format (`~/.vpsgui/config.json`) is a contract between the two packages and is asserted
+  from both sides in the test suites; changing one means changing the other.
+
+## Publishing
+
+Both packages are published from a GitHub Release by `.github/workflows/publish.yml`, which verifies
+the build, checks the `bin` entry is executable and the tarball contains the CLI, and only then
+publishes. A version on a registry cannot be replaced, so publishing is tied to a release rather than
+to a push.
+
+See also the [[API Reference|API-Reference]] for the underlying endpoints.

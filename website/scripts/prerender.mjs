@@ -31,7 +31,7 @@ if (!existsSync(serverEntry)) {
   throw new Error('dist-ssr/entry-server.js is missing - run the SSR build before prerendering.');
 }
 
-const { render, routeSeo, jsonLdDocument } = await import(pathToFileURL(serverEntry).href);
+const { render, routeSeo, jsonLdDocument, SITE_URL } = await import(pathToFileURL(serverEntry).href);
 
 /** Escape for use inside an HTML attribute value. */
 function attr(value)
@@ -122,6 +122,9 @@ function buildHead(html, seo)
   out = replaceMeta(out, 'name', 'twitter:title', seo.title);
   out = replaceMeta(out, 'name', 'twitter:description', seo.description);
   out = replaceCanonical(out, seo.canonical);
+  // Share-card images must be absolute URLs for unfurlers, and must follow the site URL.
+  out = replaceMeta(out, 'property', 'og:image', `${SITE_URL}/og.svg`);
+  out = replaceMeta(out, 'name', 'twitter:image', `${SITE_URL}/og.svg`);
 
   if (seo.jsonLd?.length) {
     const ld = `<script type="application/ld+json" id="route-jsonld">${jsonLdSafe(
@@ -169,6 +172,26 @@ for (const seo of routeSeo) {
   }
 
   written.push({ path: seo.path, bytes: Buffer.byteLength(html), files: outPaths.length });
+}
+
+/* --- 404.html and robots.txt ---------------------------------------------- */
+
+// GitHub Pages serves 404.html for any unknown path. It is the bare template with an empty root,
+// so the client router renders the not-found page instead of hydrating the home page over the
+// wrong URL.
+writeFileSync(
+  resolve(dist, '404.html'),
+  template.replace('</head>', '  <meta name="robots" content="noindex" />\n  </head>'),
+  'utf8',
+);
+
+const robotsPath = resolve(dist, 'robots.txt');
+if (existsSync(robotsPath)) {
+  writeFileSync(
+    robotsPath,
+    readFileSync(robotsPath, 'utf8').replaceAll('https://vpsgui.dev', SITE_URL),
+    'utf8',
+  );
 }
 
 /* --- sitemap.xml ---------------------------------------------------------- */

@@ -8,7 +8,9 @@ import { site } from './site';
  * crawled page stay in agreement.
  */
 
-export const SITE_URL = 'https://vpsgui.dev';
+// Overridable so a GitHub project page (https://<user>.github.io/vpsgui) emits canonical URLs, a
+// sitemap and JSON-LD that point at itself, not at a domain it is not served from.
+export const SITE_URL = (import.meta.env.VITE_SITE_URL || 'https://vpsgui.dev').replace(/\/$/, '');
 
 export interface RouteSeo {
   path: string;

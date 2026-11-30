@@ -3,7 +3,7 @@
 import { StaticRouter } from 'react-router-dom';
 import { renderToString } from 'react-dom/server';
 
-import { AppShell } from './App';
+import { AppShell, ROUTER_BASENAME } from './App';
 
 export { routeSeo, jsonLdDocument, SITE_URL } from './data/seo';
 
@@ -14,7 +14,11 @@ export { routeSeo, jsonLdDocument, SITE_URL } from './data/seo';
  */
 export function render(url: string): string {
   return renderToString(
-    <StaticRouter location={url}>
+    // Under a sub-path the location carries the basename too, as the browser's would.
+    <StaticRouter
+      basename={ROUTER_BASENAME}
+      location={ROUTER_BASENAME === '/' ? url : ROUTER_BASENAME + (url === '/' ? '/' : url)}
+    >
       <AppShell />
     </StaticRouter>,
   );

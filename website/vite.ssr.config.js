@@ -42,6 +42,8 @@ export default defineConfig({
   // No Tailwind plugin here: the stylesheet is emitted by the client build and
   // linked from the template, so pulling it into the SSR bundle would only
   // produce a second copy that is immediately discarded.
+  // Must match vite.config.js: the router basename is derived from it at build time.
+  base: process.env.SITE_BASE || '/',
   plugins: [react(), prerenderPlugin()],
   resolve: {
     alias: { '@': path.resolve(process.cwd(), 'src') },

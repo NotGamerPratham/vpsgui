@@ -77,11 +77,14 @@ export function AppShell() {
   );
 }
 
+// '/vpsgui/' -> '/vpsgui', '/' -> '/'. Links stay router-relative, so they all follow the base.
+export const ROUTER_BASENAME = import.meta.env.BASE_URL.replace(/(.)\/$/, '$1');
+
 export default function App() {
   return (
     // No `future` prop: those flags opted v6 into v7 behaviour, and on v7 they
     // are simply how the router works — the prop was removed from the type.
-    <BrowserRouter>
+    <BrowserRouter basename={ROUTER_BASENAME}>
       <AppShell />
     </BrowserRouter>
   );

@@ -1,0 +1,117 @@
+name: Website
+
+# Builds the marketing/docs site in website/ and publishes it to GitHub Pages.
+#
+# Pages is served from the root of the gh-pages branch, which the package workflow also uses for
+# the signed apt/ and rpm/ repositories (plus key.gpg and vpsgui.repo). This deploy replaces the
+# site's own files and leaves those alone; packages.yml likewise replaces only apt/ and rpm/. Both
+# publish through the same concurrency group so two pushes to gh-pages can never race.
+#
+# One-time setup: Settings -> Pages -> Source: Deploy from a branch -> gh-pages / (root).
+# The site is then at https://<owner>.github.io/<repo>/. A custom domain (vpsgui.dev) needs DNS
+# first; once it points at GitHub, add a CNAME file and rebuild with SITE_BASE=/.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+  pull_request:
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the site
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Work out where it will be served from
+        run: |
+          OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          # A project page lives under /<repo>/, which is the router basename and the asset base.
+          echo "SITE_BASE=/${REPO}/" >> "$GITHUB_ENV"
+          echo "VITE_SITE_URL=https://${OWNER}.github.io/${REPO}" >> "$GITHUB_ENV"
+
+      - name: Install
+        working-directory: website
+        run: npm ci
+
+      - name: Build (typecheck, client bundle, prerender every route)
+        working-directory: website
+        run: npm run build
+
+      - name: Every URL in the output stays under the base path
+        working-directory: website
+        run: |
+          set -e
+          test -f dist/index.html -a -f dist/404.html -a -f dist/docs/index.html
+          # Root-absolute src/href values that skip the base would 404 on Pages.
+          BAD="$(grep -ohE '(href|src)="/[^"]*"' dist/index.html dist/docs/index.html dist/404.html \
+                 | grep -vE "\"${SITE_BASE%/}(/|\")|\"${SITE_BASE%/}#" | sort -u || true)"
+          if [ -n "${BAD}" ]; then echo "URLs outside ${SITE_BASE}:"; echo "${BAD}"; exit 1; fi
+          grep -q "${VITE_SITE_URL}/docs" dist/docs/index.html
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: website-dist
+          path: website/dist
+          if-no-files-found: error
+
+  deploy:
+    name: Publish to gh-pages
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+        continue-on-error: true   # the very first publish has no gh-pages branch yet
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: website-dist
+          path: dist
+
+      - name: Replace the site, keep the package repositories
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          # Everything except git metadata and what packages.yml owns.
+          find site -mindepth 1 -maxdepth 1 \
+            ! -name .git ! -name apt ! -name rpm ! -name key.gpg ! -name vpsgui.repo \
+            -exec rm -rf {} +
+          cp -a dist/. site/
+          touch site/.nojekyll   # serve files as-is; Jekyll would drop anything starting with _
+
+      - name: Push
+        run: |
+          set -euo pipefail
+          cd site
+          [ -d .git ] || { git init -b gh-pages && git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"; }
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "website: publish ${GITHUB_SHA::7}" || { echo "Nothing to publish"; exit 0; }
+          git push origin HEAD:gh-pages

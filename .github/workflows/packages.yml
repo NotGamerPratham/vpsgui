@@ -129,6 +129,10 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    # Same group as website.yml: both push to gh-pages, and two concurrent pushes would race.
+    concurrency:
+      group: gh-pages-publish
+      cancel-in-progress: false
     env:
       HAS_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY != '' }}
     steps:

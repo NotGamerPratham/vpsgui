@@ -1,0 +1,77 @@
+# Authentication
+
+VPSGUI has **two credentials**, and they are not interchangeable.
+
+| | Agent token | Dashboard account |
+|---|---|---|
+| What it is | One shared bearer secret in `agent.env` | A username and password per person |
+| Where it lives | `/opt/vpsgui/agent/agent.env` (`0600`) | `/opt/vpsgui/agent/users.db` (`0600`) |
+| In the browser | `localStorage`, key `vpsgui_auth_token` (set under Settings) | HttpOnly, SameSite=Strict session cookie the page cannot read |
+| Reach | Authorises **every** API call, including `/terminal/exec` (arbitrary shell as the agent user) | Signs a person in to the console |
+| Used by | The console, the CLI, the SDKs, scripts | People in a browser |
+
+**The token is root-equivalent. A dashboard account does not replace it or reduce it.** The console
+sends the token with each API request; the account is what gates the sign-in screen.
+
+## How dashboard sign-in works
+
+- Passwords are hashed with **scrypt** (N=16384, r=8, a random salt per user) and compared in
+  constant time. Nothing stores a plaintext password.
+- `users.db` is on the agent's credential deny list, so the file manager refuses it even with
+  `AGENT_FILE_ROOTS=/`.
+- A session lasts **12 hours**, is held **in memory only** (restarting the agent signs everyone out),
+  and is stored as a SHA-256 digest of the token rather than the token itself.
+- Failed sign-ins share the agent's lockout: **10 failures locks that client out for 5 minutes.**
+- Unknown usernames are checked against a decoy hash so response time cannot be used to enumerate
+  accounts.
+- There is **no open registration**.
+
+## Creating the first account
+
+The first account requires the agent token and is possible only while no account exists. Create it in
+the browser on first visit, or directly:
+
+```bash
+TOKEN="$(sudo sed -n 's/^AGENT_TOKEN=//p' /opt/vpsgui/agent/agent.env)"
+curl -X POST http://127.0.0.1:46509/api/v1/auth/bootstrap \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"choose-something-long"}'
+```
+
+Check whether an account exists:
+
+```bash
+curl -s http://127.0.0.1:46509/api/v1/auth/status
+```
+
+## Related endpoints
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/auth/status` | `configured` (whether any account exists) and the minimum password length |
+| `POST /api/v1/auth/bootstrap` | create the first account (agent token required) |
+| `POST /api/v1/auth/login` | sign in, sets the session cookie |
+| `POST /api/v1/auth/logout` | end the session |
+| `GET /api/v1/auth/me` | the signed-in user |
+| `POST /api/v1/auth/password` | change a password |
+
+(`GET /api/v1/users` is unrelated: it lists the **host's system users**, not dashboard accounts.)
+
+## Rotating and recovering
+
+**Rotate the token.** Change `AGENT_TOKEN` in `agent.env`, restart `vpsgui-agent`, then paste the new
+value under **Settings → Agent Token** and update any CLI or SDK profiles.
+
+**Lost every dashboard password.** The token still works, so you are not locked out of the host. To
+start accounts again, stop the agent, remove `/opt/vpsgui/agent/users.db`, start the agent and
+bootstrap a new account as above. Removing it deletes every account.
+
+**Sign-in locked out** (10 failures): wait five minutes, or restart the agent, which clears the
+in-memory lockout and every session.
+
+## What this is not
+
+There is no role-based access control, multi-factor authentication or single sign-on. If you need
+per-person permissions or MFA, put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access)
+or a VPN in front. See [[Security Model|Security-Model]].

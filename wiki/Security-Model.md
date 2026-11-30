@@ -1,0 +1,75 @@
+# Security Model
+
+## The threat model in one sentence
+
+The agent can execute shell commands, install packages, control systemd units and Docker containers,
+and read and write files on the host, so **the agent token is equivalent to a root password**: anyone
+who can reach the agent with it owns the machine.
+
+## What protects a deployment
+
+| Control | Status | Notes |
+|---|---|---|
+| Agent bearer token | **Enforced** | Checked on every endpoint except `/health`, with a constant-time comparison. Ten failed attempts lock a client out for five minutes. |
+| Dashboard accounts | **Enforced** | scrypt-hashed passwords, HttpOnly SameSite=Strict session cookie, 12-hour in-memory sessions. See [[Authentication]]. |
+| Loopback binding | **Default** | The agent binds `127.0.0.1`. Reach it through nginx. |
+| File-root confinement | **Opt-in** | `AGENT_FILE_ROOTS`, resolved with `realpath` so symlinks cannot escape. **Defaults to `/`.** Narrow it to get any confinement. |
+| Credential-file deny list | **Enforced** | `shadow`, `gshadow`, `sudoers`, SSH private keys, `*.pem` and `*.key`, and the agent's own token, accounts and secret-store files are refused even inside an allowed root. |
+| Input validation | **Enforced** | Package names, container ids, service names and action verbs are matched against strict patterns. Child processes use `execFile` (no shell) except the explicit Terminal endpoint. |
+| Request body limits | **Enforced** | 8 MiB for JSON file writes, 100 MiB for uploads by default, oversize requests get `413`. |
+| CORS | **Deny by default** | Cross-origin calls are refused unless listed in `AGENT_ALLOWED_ORIGINS`. |
+| Shell kill switch | **Available** | `AGENT_ENABLE_SHELL=0` removes `/terminal/exec`. |
+| Security headers | **Enforced by the packaged vhost** | Content-Security-Policy, `X-Content-Type-Options`, `X-Frame-Options` and others on the console, assets and API. |
+| Encrypted secret store | **Enforced** | AES-256-GCM. Protects values in the store, backups and logs, not from root on the same host, which holds the key. |
+| TLS | **Your responsibility** | Not configured by default. |
+
+## What does not exist
+
+- **No role-based access control.** Every signed-in person and every holder of the token has the same
+  power. There are no roles or per-user permissions.
+- **No MFA and no SSO.**
+- **The agent token is shared.** A dashboard account is a sign-in gate for the console; it is not a
+  scoped credential and does not limit what the token can do.
+
+If you need multi-user access control, put it in front of VPSGUI: nginx `auth_basic`, an
+authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access), or a VPN.
+
+## Deployment checklist
+
+1. **Serve over HTTPS.** The token is a bearer header on every request. `certbot --nginx -d <domain>`.
+2. **Never expose port 46509.** Keep `AGENT_HOST=127.0.0.1` and firewall the port from outside anyway.
+3. **Restrict who can reach the UI.** A VPN, an nginx `allow`/`deny` block or an authenticating proxy.
+4. **Narrow `AGENT_FILE_ROOTS`** to what you actually manage.
+5. **Disable the shell** (`AGENT_ENABLE_SHELL=0`) if you do not use the Terminal page.
+6. **Protect the token at rest.** `agent.env` is mode `0600`; keep it out of backups you share and out
+   of chat. If it leaks, replace it and restart the agent.
+7. **Keep it updated.** Upgrades keep your token and accounts. See [[Deployment and Upgrades|Deployment-and-Upgrades]].
+
+## The token in the browser
+
+The console stores the agent token in `localStorage` so it survives a reload. Consequences:
+
+- Any cross-site scripting bug in the console could read it. The bundled CSP forbids inline scripts
+  to reduce that risk.
+- It is cleared on sign-out so a shared browser does not hand the next person root.
+- API responses are sent `no-store` and the service worker never caches `/api/*`, so telemetry and file
+  contents are not written to disk by the browser.
+
+## Supply chain
+
+The packages bundle a pinned Node.js whose SHA-256 is checked at build time. The apt and dnf
+repositories are signed with one dedicated key, the packages and the yum metadata are both signed, and
+`install.sh` verifies the archive against `SHA256SUMS` (integrity, not authenticity; use the signed
+repositories for that). Details: [[Linux Packaging|Linux-Packaging]].
+
+## Reporting a vulnerability
+
+Do **not** open a public issue for anything that lets an unauthenticated caller reach the agent. Use
+[GitHub private vulnerability reporting](https://github.com/NotGamerPratham/vpsgui/security/advisories/new);
+it reaches the maintainer and keeps the report private until a fix ships.
+
+Include the agent version (`GET /api/v1/agent/info`), how the agent is exposed (loopback behind nginx
+or a public interface), and whether `AGENT_ENABLE_SHELL` and `AGENT_FILE_ROOTS` are at their defaults.
+**Never include a real agent token.**
+
+> `security@vpsgui.dev` is not a working address: the domain has no DNS record, so mail bounces.

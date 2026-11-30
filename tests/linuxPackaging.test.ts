@@ -293,6 +293,37 @@ describe('release workflow', () => {
   });
 });
 
+describe('gh-pages is shared by the website and the package repositories', () => {
+  const SITE_WF = read('.github/workflows/website.yml');
+
+  it('the website deploy keeps everything packages.yml publishes', () => {
+    // If a name here drifts, a website deploy deletes the signed repositories from Pages.
+    for (const keep of ['apt', 'rpm', 'key.gpg', 'vpsgui.repo']) {
+      expect(SITE_WF, `website.yml must not delete ${keep}`).toMatch(new RegExp(`! -name ${keep.replace('.', '\\.')}\\b`));
+    }
+  });
+
+  it('the package publish replaces only apt/ and rpm/, never the whole site', () => {
+    expect(WORKFLOW).toMatch(/rm -rf site\/apt site\/rpm/);
+    expect(WORKFLOW).not.toMatch(/rm -rf site(\s|$)/m);
+  });
+
+  it('both push through one concurrency group', () => {
+    const group = /group: gh-pages-publish/;
+    expect(SITE_WF).toMatch(group);
+    expect(WORKFLOW).toMatch(group);
+  });
+
+  it('the site is built for the sub-path it is served from', () => {
+    expect(SITE_WF).toMatch(/SITE_BASE=\/\$\{REPO\}\//);
+    expect(SITE_WF).toMatch(/VITE_SITE_URL=https:\/\/\$\{OWNER\}\.github\.io/);
+    // The router and Vite must read the same variable, or links break under the sub-path.
+    expect(read('website/vite.config.js')).toContain('process.env.SITE_BASE');
+    expect(read('website/vite.ssr.config.js')).toContain('process.env.SITE_BASE');
+    expect(read('website/src/App.tsx')).toContain('import.meta.env.BASE_URL');
+  });
+});
+
 describe('line endings', () => {
   it('keeps every shipped script and the spec free of CRLF', () => {
     // A CR after the shebang makes the kernel look for an interpreter named "sh\r"; in a spec it

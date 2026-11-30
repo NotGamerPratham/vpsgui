@@ -7,6 +7,9 @@ import tailwindcss from '@tailwindcss/vite';
 // It is deliberately decoupled from the app in ../src so it can be hosted
 // on any CDN while the console stays behind the operator's firewall.
 export default defineConfig({
+  // Where the site is served from: '/' on a custom domain (vpsgui.dev), '/vpsgui/' on a GitHub
+  // project page. Also read at runtime as import.meta.env.BASE_URL, which the router uses.
+  base: process.env.SITE_BASE || '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
