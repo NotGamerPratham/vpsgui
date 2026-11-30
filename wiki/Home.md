@@ -53,5 +53,5 @@ author. See [Sponsors](Sponsors) for the disclosure and ways to support the proj
 
 [Source](https://github.com/NotGamerPratham/vpsgui) ·
 [Releases](https://github.com/NotGamerPratham/vpsgui/releases) ·
-[Website](https://notgamerpratham.github.io/vpsgui/) ·
+[Website](https://vpsgui.dev/) ·
 [Report a vulnerability](https://github.com/NotGamerPratham/vpsgui/security/advisories/new)

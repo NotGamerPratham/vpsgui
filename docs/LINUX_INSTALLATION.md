@@ -61,8 +61,8 @@ the manual install in the README there.
 ## Debian and Ubuntu (apt)
 
 ```bash
-curl -fsSL https://notgamerpratham.github.io/vpsgui/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/vpsgui.gpg
-echo "deb [signed-by=/usr/share/keyrings/vpsgui.gpg] https://notgamerpratham.github.io/vpsgui/apt stable main" | sudo tee /etc/apt/sources.list.d/vpsgui.list
+curl -fsSL https://vpsgui.dev/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/vpsgui.gpg
+echo "deb [signed-by=/usr/share/keyrings/vpsgui.gpg] https://vpsgui.dev/apt stable main" | sudo tee /etc/apt/sources.list.d/vpsgui.list
 sudo apt update
 sudo apt install vpsgui -y
 ```
@@ -74,7 +74,7 @@ keeps VPSGUI current.
 ## RHEL, Rocky, Alma, Fedora (dnf)
 
 ```bash
-sudo curl -fsSL https://notgamerpratham.github.io/vpsgui/vpsgui.repo -o /etc/yum.repos.d/vpsgui.repo
+sudo curl -fsSL https://vpsgui.dev/vpsgui.repo -o /etc/yum.repos.d/vpsgui.repo
 sudo dnf install vpsgui -y
 ```
 
@@ -206,7 +206,7 @@ repository owner can do:
 
 Until step 2 is done the workflow still builds, tests and attaches everything to the release; it just
 skips the repository step with a notice. Cut a release and the repositories appear at
-`https://notgamerpratham.github.io/vpsgui/apt` and `.../rpm`, with the public key at `.../key.gpg`.
+`https://vpsgui.dev/apt` and `.../rpm`, with the public key at `.../key.gpg`.
 
 If you rotate the key, publish the new `key.gpg` and tell users to re-import it: re-run the
 `curl ... gpg --dearmor` line on apt, and `sudo rpm -e gpg-pubkey-<id>` then reinstall on dnf.

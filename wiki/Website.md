@@ -4,7 +4,7 @@
 console in `src/`: static, with no API client, no auth code and no agent URL, so it can sit on a CDN
 while the console stays behind your firewall.
 
-Live address (once GitHub Pages is enabled): **https://notgamerpratham.github.io/vpsgui/**
+Live address: **https://vpsgui.dev/** (also reachable on the other project domains, which redirect to it).
 
 ## Stack
 
@@ -41,53 +41,72 @@ The console runs Tailwind v3 with a root `postcss.config.js`; the website runs v
 Vite searches parent directories for a PostCSS config and would run the v3 plugin over v4 source, so
 the website's Vite config sets `css.postcss: { plugins: [] }`. Do not remove it.
 
-## Hosting on GitHub Pages
+## Hosting on GitHub Pages, on vpsgui.dev
 
-GitHub Pages serves the root of the `gh-pages` branch. A **project page** lives under a sub-path
-(`/vpsgui/`), so the site is built with two build-time settings:
+GitHub Pages serves the root of the `gh-pages` branch, and the site is served from the custom domain
+**`vpsgui.dev`**. The file `website/public/CNAME` holds that domain and ships with every build.
 
-| Variable | Pages value | Effect |
+Where the site is served from decides two build-time settings, and the deploy workflow derives them
+from the `CNAME` file:
+
+| | Custom domain (today) | Project page (no `CNAME`) |
 |---|---|---|
-| `SITE_BASE` | `/vpsgui/` | Vite's `base` (assets) and the router's `basename` (links) |
-| `VITE_SITE_URL` | `https://notgamerpratham.github.io/vpsgui` | canonical URLs, sitemap, share-card images, `robots.txt`, JSON-LD |
+| `SITE_BASE` | `/` | `/vpsgui/` |
+| `VITE_SITE_URL` | `https://vpsgui.dev` | `https://<owner>.github.io/vpsgui` |
+| Effect | Vite's `base` (assets) and the router's `basename` (links); canonical URLs, sitemap, share images, `robots.txt` and JSON-LD all follow `VITE_SITE_URL` | |
 
-Both default to the custom-domain values (`/` and `https://vpsgui.dev`), so a plain `npm run build`
-is unchanged. The prerender step also writes `404.html` (the bare template, so an unknown path shows
-the not-found page rather than the home page) and rewrites `robots.txt` to the right sitemap URL.
+A plain `npm run build` defaults to the custom-domain values. The prerender step also writes
+`404.html` (the bare template, so an unknown path shows the not-found page rather than the home page)
+and rewrites `robots.txt` to the right sitemap URL.
 
 ### The workflow
 
 `.github/workflows/website.yml` runs on every push to `main` that touches `website/`:
 
-1. builds with the Pages values above,
-2. **checks every `src`/`href` in the output stays under the base path** (a root-absolute URL would
-   404 on Pages),
+1. builds with the values above,
+2. **checks the output**: every `src`/`href` stays under the base path, the `CNAME` shipped, and a
+   custom-domain build contains no stale `/vpsgui/` paths,
 3. publishes into the root of `gh-pages`.
 
-Pull requests run the build and the check but do not publish.
+Pull requests run the build and the checks but do not publish.
+
+### The CNAME must survive every deploy
+
+GitHub keeps the custom domain in a `CNAME` file on `gh-pages`. If a deploy deletes it, the site falls
+off the domain. The workflow therefore preserves `CNAME`, and ships its own copy from
+`website/public/CNAME`. A test asserts both.
 
 ### Sharing `gh-pages` with the package repositories
 
 The signed apt and yum repositories live on the **same** branch (`apt/`, `rpm/`, `key.gpg`,
-`vpsgui.repo`). Each workflow replaces only what it owns, and both push through one concurrency group
-so they cannot race. A test asserts that the website deploy preserves those four names and that the
-package publish never deletes the whole site.
+`vpsgui.repo`), now at `https://vpsgui.dev/apt`, `/rpm`, `/key.gpg` and `/vpsgui.repo`. Each workflow
+replaces only what it owns, and both push through one concurrency group so they cannot race.
 
-### One-time setup
+### The other domains
 
-1. Settings, Pages, Source: **Deploy from a branch**, `gh-pages` / `(root)`.
-2. Push to `main` (or run the workflow manually) to publish the first version.
+`vpsgui.com`, `vpsgui.org` and `vpsgui.online` are registered for the project. GitHub Pages accepts only
+one custom domain per site, so they are **301 redirects to `https://vpsgui.dev`**, configured at the DNS
+provider (Cloudflare redirect rules), not in this repository.
 
-### A custom domain
+### DNS for the apex domain
 
-`vpsgui.dev` has **no DNS record today**. To use it: point DNS at GitHub Pages, add a `CNAME` file to
-the published site, set the domain in Pages settings, and build with `SITE_BASE=/` and
-`VITE_SITE_URL=https://vpsgui.dev`. The packages' repository URLs (`.../vpsgui/apt`) would then move
-to the new host too, so decide that before publishing repositories you intend to keep stable.
+| Type | Name | Value |
+|---|---|---|
+| A | `@` | `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` |
+| AAAA | `@` | `2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`, `2606:50c0:8003::153` |
+| CNAME | `www` | `notgamerpratham.github.io` |
+
+Keep these records **DNS only** (not proxied) so GitHub can renew the HTTPS certificate. Then
+Settings, Pages, Custom domain `vpsgui.dev`, with **Enforce HTTPS** on.
+
+### Moving or removing the domain
+
+Delete `website/public/CNAME` and the site builds as a project page under `/vpsgui/` again. Doing that
+also changes every URL in the install instructions, so treat the domain as part of the project's public
+interface: users' apt and dnf configuration points at it.
 
 ## Verified
 
-The Pages build was served from a `/vpsgui/` sub-path and exercised in a browser: the home page,
-client-side navigation to `/docs`, a direct deep link to `/security` (correct canonical URL), and an
-unknown path (the not-found page) all work with no failed assets. The deploy workflow itself has not
-yet run on GitHub.
+The build was served from a sub-path and from the root in a browser: the home page, client-side
+navigation to `/docs`, a direct deep link to `/security` (with the correct canonical URL) and an
+unknown path (the not-found page) all work with no failed assets.

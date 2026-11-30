@@ -8,8 +8,11 @@ name: Website
 # publish through the same concurrency group so two pushes to gh-pages can never race.
 #
 # One-time setup: Settings -> Pages -> Source: Deploy from a branch -> gh-pages / (root).
-# The site is then at https://<owner>.github.io/<repo>/. A custom domain (vpsgui.dev) needs DNS
-# first; once it points at GitHub, add a CNAME file and rebuild with SITE_BASE=/.
+#
+# Where the site is served from follows website/public/CNAME. With a CNAME (the custom domain,
+# vpsgui.dev) it is served from the root of that domain, so it builds with SITE_BASE=/. Without one
+# it is a project page under https://<owner>.github.io/<repo>/. The CNAME file must survive every
+# deploy: GitHub treats its absence as "no custom domain" and the site falls off the domain.
 
 on:
   push:
@@ -41,11 +44,18 @@ jobs:
 
       - name: Work out where it will be served from
         run: |
-          OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          REPO="${GITHUB_REPOSITORY#*/}"
-          # A project page lives under /<repo>/, which is the router basename and the asset base.
-          echo "SITE_BASE=/${REPO}/" >> "$GITHUB_ENV"
-          echo "VITE_SITE_URL=https://${OWNER}.github.io/${REPO}" >> "$GITHUB_ENV"
+          if [ -s website/public/CNAME ]; then
+            # Custom domain: the site owns the whole host, so there is no sub-path.
+            DOMAIN="$(tr -d '[:space:]' < website/public/CNAME)"
+            echo "SITE_BASE=/" >> "$GITHUB_ENV"
+            echo "VITE_SITE_URL=https://${DOMAIN}" >> "$GITHUB_ENV"
+          else
+            OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+            REPO="${GITHUB_REPOSITORY#*/}"
+            # A project page lives under /<repo>/, which is the router basename and the asset base.
+            echo "SITE_BASE=/${REPO}/" >> "$GITHUB_ENV"
+            echo "VITE_SITE_URL=https://${OWNER}.github.io/${REPO}" >> "$GITHUB_ENV"
+          fi
 
       - name: Install
         working-directory: website
@@ -65,6 +75,11 @@ jobs:
                  | grep -vE "\"${SITE_BASE%/}(/|\")|\"${SITE_BASE%/}#" | sort -u || true)"
           if [ -n "${BAD}" ]; then echo "URLs outside ${SITE_BASE}:"; echo "${BAD}"; exit 1; fi
           grep -q "${VITE_SITE_URL}/docs" dist/docs/index.html
+          # The CNAME must ship, and a root build must not leak the old project-page prefix.
+          if [ -s public/CNAME ]; then
+            test -f dist/CNAME
+            if grep -q '"/vpsgui/' dist/index.html; then echo "stale /vpsgui/ paths in a custom-domain build"; exit 1; fi
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -98,9 +113,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p site
-          # Everything except git metadata and what packages.yml owns.
+          # Everything except git metadata, the custom-domain CNAME, and what packages.yml owns.
           find site -mindepth 1 -maxdepth 1 \
-            ! -name .git ! -name apt ! -name rpm ! -name key.gpg ! -name vpsgui.repo \
+            ! -name .git ! -name CNAME ! -name apt ! -name rpm ! -name key.gpg ! -name vpsgui.repo \
             -exec rm -rf {} +
           cp -a dist/. site/
           touch site/.nojekyll   # serve files as-is; Jekyll would drop anything starting with _

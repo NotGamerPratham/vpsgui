@@ -254,10 +254,10 @@ describe('repositories', () => {
     // The apt script writes <repo>/key.gpg and the repo is published under apt/, so without this
     // copy the key would only exist at /apt/key.gpg and the documented URL would 404.
     expect(WORKFLOW).toMatch(/cp site\/apt\/key\.gpg site\/key\.gpg/);
-    expect(DOC).toContain('https://notgamerpratham.github.io/vpsgui/key.gpg');
-    expect(RPM_REPO).toContain('https://notgamerpratham.github.io/vpsgui/key.gpg');
+    expect(DOC).toContain('https://vpsgui.dev/key.gpg');
+    expect(RPM_REPO).toContain('https://vpsgui.dev/key.gpg');
     expect(WORKFLOW).toMatch(/cp site\/rpm\/vpsgui\.repo site\/vpsgui\.repo/);
-    expect(DOC).toContain('https://notgamerpratham.github.io/vpsgui/vpsgui.repo');
+    expect(DOC).toContain('https://vpsgui.dev/vpsgui.repo');
   });
 });
 
@@ -298,7 +298,8 @@ describe('gh-pages is shared by the website and the package repositories', () =>
 
   it('the website deploy keeps everything packages.yml publishes', () => {
     // If a name here drifts, a website deploy deletes the signed repositories from Pages.
-    for (const keep of ['apt', 'rpm', 'key.gpg', 'vpsgui.repo']) {
+    // CNAME is what keeps vpsgui.dev attached to the site: delete it and GitHub drops the domain.
+    for (const keep of ['CNAME', 'apt', 'rpm', 'key.gpg', 'vpsgui.repo']) {
       expect(SITE_WF, `website.yml must not delete ${keep}`).toMatch(new RegExp(`! -name ${keep.replace('.', '\\.')}\\b`));
     }
   });
@@ -314,7 +315,19 @@ describe('gh-pages is shared by the website and the package repositories', () =>
     expect(WORKFLOW).toMatch(group);
   });
 
-  it('the site is built for the sub-path it is served from', () => {
+  it('ships a CNAME for vpsgui.dev and builds for the domain root when one is present', () => {
+    // Regression: with the custom domain set but the site still built for /vpsgui/, every asset
+    // 404ed at the root of the new domain and the page rendered unstyled.
+    expect(read('website/public/CNAME').trim()).toBe('vpsgui.dev');
+    expect(SITE_WF).toMatch(/if \[ -s website\/public\/CNAME \]/);
+    expect(SITE_WF).toMatch(/echo "SITE_BASE=\/" >> "\$GITHUB_ENV"/);
+    expect(SITE_WF).toMatch(/VITE_SITE_URL=https:\/\/\$\{DOMAIN\}/);
+    // And it checks the output rather than trusting the build.
+    expect(SITE_WF).toMatch(/test -f dist\/CNAME/);
+    expect(SITE_WF).toMatch(/stale \/vpsgui\/ paths/);
+  });
+
+  it('the site is built for the sub-path it is served from, when there is no custom domain', () => {
     expect(SITE_WF).toMatch(/SITE_BASE=\/\$\{REPO\}\//);
     expect(SITE_WF).toMatch(/VITE_SITE_URL=https:\/\/\$\{OWNER\}\.github\.io/);
     // The router and Vite must read the same variable, or links break under the sub-path.

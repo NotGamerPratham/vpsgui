@@ -23,8 +23,8 @@ set -euo pipefail
 
 RPMS="${1:?usage: build-rpm-repo.sh <rpms-dir> <repo-dir>}"
 REPO="${2:?usage: build-rpm-repo.sh <rpms-dir> <repo-dir>}"
-BASE_URL="${RPM_BASE_URL:-https://notgamerpratham.github.io/vpsgui/rpm}"
-KEY_URL="${RPM_KEY_URL:-https://notgamerpratham.github.io/vpsgui/key.gpg}"
+BASE_URL="${RPM_BASE_URL:-https://vpsgui.dev/rpm}"
+KEY_URL="${RPM_KEY_URL:-https://vpsgui.dev/key.gpg}"
 ARCHES="x86_64 aarch64"
 
 for tool in createrepo_c rpmsign gpg; do

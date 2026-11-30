@@ -9,15 +9,15 @@ Pick the line for your distribution (details and requirements: [[Installation]])
 **Debian, Ubuntu and relatives** (adds the signed repository once):
 
 ```bash
-curl -fsSL https://notgamerpratham.github.io/vpsgui/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/vpsgui.gpg
-echo "deb [signed-by=/usr/share/keyrings/vpsgui.gpg] https://notgamerpratham.github.io/vpsgui/apt stable main" | sudo tee /etc/apt/sources.list.d/vpsgui.list
+curl -fsSL https://vpsgui.dev/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/vpsgui.gpg
+echo "deb [signed-by=/usr/share/keyrings/vpsgui.gpg] https://vpsgui.dev/apt stable main" | sudo tee /etc/apt/sources.list.d/vpsgui.list
 sudo apt update && sudo apt install vpsgui -y
 ```
 
 **RHEL, Rocky, Alma, Fedora:**
 
 ```bash
-sudo curl -fsSL https://notgamerpratham.github.io/vpsgui/vpsgui.repo -o /etc/yum.repos.d/vpsgui.repo
+sudo curl -fsSL https://vpsgui.dev/vpsgui.repo -o /etc/yum.repos.d/vpsgui.repo
 sudo dnf install vpsgui -y
 ```
 

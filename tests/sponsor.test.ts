@@ -41,7 +41,7 @@ describe('website', () => {
     expect(SITE_DATA).toMatch(/url: 'https:\/\/ngpcloud\.in'/);
   });
 
-  it('builds the logo path from the base URL, so it works under /vpsgui/', () => {
+  it('builds the logo path from the base URL, so it works at the root and under a sub-path', () => {
     expect(SITE_DATA).toMatch(/logo: `\$\{import\.meta\.env\.BASE_URL\}sponsors\/ngp-cloud\.svg`/);
   });
 
