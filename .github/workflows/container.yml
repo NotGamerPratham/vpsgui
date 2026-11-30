@@ -1,0 +1,86 @@
+name: Container image
+
+# Builds the console image from the Dockerfile and publishes it to the GitHub Container Registry
+# (ghcr.io) when a release is published. Pull requests that touch the image only build it, for
+# amd64, as a check; nothing is pushed from a pull request.
+#
+# The image is the console only: static files behind nginx. The agent is not in it, because the agent
+# reports on the host's own /proc, systemd and Docker socket and so runs on the host. The image
+# proxies /api/v1/ to 127.0.0.1:46509, which is why docker-compose.yml uses `network_mode: host`.
+#
+# After the first push, set the package to Public: Profile -> Packages -> vpsgui -> Package settings
+# -> Change visibility. A new ghcr.io package is private by default, and an image nobody can pull is
+# not much of a release.
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - 'deploy/nginx.conf'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - '.github/workflows/container.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build${{ github.event_name != 'pull_request' && ' and publish' || '' }} the image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io with the job's own token; no personal access token needed
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cross-building arm64 on an x86 runner. The image holds only static files and nginx, so
+      # emulation is only used to run the base image's tooling, and the build stays quick.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ghcr.io requires a lowercase name; this action lowercases it, and also stamps the
+      # org.opencontainers.image.source label that links the package back to this repository.
+      - name: Work out tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' }}
+            type=sha,format=short,enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=ref,event=pr
+
+      - name: Build${{ github.event_name != 'pull_request' && ' and push' || '' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          # Pull requests build one architecture to stay fast; releases publish both.
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
