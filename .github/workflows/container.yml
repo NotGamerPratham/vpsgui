@@ -70,6 +70,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.event_name == 'release' }}
+            # A manual run from main: ghcr.io/<owner>/vpsgui:main, plus the commit it was built from.
+            type=ref,event=branch,enable=${{ github.event_name == 'workflow_dispatch' }}
             type=sha,format=short,enable=${{ github.event_name == 'workflow_dispatch' }}
             type=ref,event=pr
 

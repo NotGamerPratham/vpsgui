@@ -44,6 +44,10 @@ describe('container workflow', () => {
     expect(WF).toMatch(/linux\/amd64,linux\/arm64/);
   });
 
+  it('gives a manual run a pullable tag, not only a commit hash', () => {
+    expect(WF).toMatch(/type=ref,event=branch,enable=\$\{\{ github\.event_name == 'workflow_dispatch' \}\}/);
+  });
+
   it('rebuilds when anything baked into the image changes', () => {
     for (const p of ['Dockerfile', 'deploy/nginx.conf', 'src/**', 'package-lock.json']) {
       expect(WF, `${p} must trigger a pull-request build`).toContain(`'${p}'`);
