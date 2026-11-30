@@ -67,8 +67,9 @@ export default {
         sm: 'calc(var(--radius) - 4px)',
       },
       fontFamily: {
-        sans: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-        mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        // Calibri only, for both utilities: the 190 existing font-mono usages follow without an edit.
+        sans: ['Calibri', 'Carlito', 'sans-serif'],
+        mono: ['Calibri', 'Carlito', 'sans-serif'],
       },
       keyframes: {
         'pulse-subtle': {

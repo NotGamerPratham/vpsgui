@@ -1,0 +1,165 @@
+# Changelog
+
+All notable changes to VPSGUI are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+**How to read this file.** VPSGUI has not cut a tagged release yet, so there are no version headings.
+Entries are grouped by the dates their work landed on `main`, newest first. Many of the early commits
+carry auto-generated messages (a list of file names) rather than a description, so the August entries
+were reconstructed from the code and the commits that do describe themselves, not from release notes.
+Where a date is given it is the commit date.
+
+Components carry their own version numbers today:
+
+| Component | Version | Where it is defined |
+|---|---|---|
+| Agent | 1.6.0 | `AGENT_VERSION` in `agent/server.js` |
+| Node SDK and CLI (`vpsgui`) | 1.2.0 | `sdk/node/package.json` |
+| Console | 1.0.0 | `package.json` |
+| Website | 1.0.0 | `website/package.json` |
+
+## [Unreleased]
+
+### Added
+- **Dashboard: "Needs attention" strip.** One place that lists what currently needs a person: CPU,
+  memory, swap, disk-wait and temperature pressure, nearly full disks (warning at 80 percent, critical
+  at 90), failed systemd units, failing and degraded health checks, and restarting or dead containers.
+  Critical items come first and each links to the page that explains it.
+- **Dashboard: Top processes** (sortable by CPU or memory), **Storage** (a usage bar per real mount),
+  and **Services and health** cards, all read from the agent every 15 seconds.
+
+### Changed
+- **Console font is now Calibri only** (`Calibri, Carlito, sans-serif`). JetBrains Mono, Fira Code and
+  the Google Fonts request are gone, so the console loads no web fonts at all. Calibri comes from the
+  operating system; Carlito is the metric-compatible open clone Linux systems ship. `font-mono` and
+  `font-sans` now resolve to the same family, which also applies to the terminal and code samples.
+
+### Fixed
+- The dashboard never presents an unreadable or empty source as healthy. A source that failed to read
+  is named as such; one that came back empty (for example disks and units on a host the agent cannot
+  inspect) is reported as "not checked", and the all-clear names only what was actually checked.
+- A process with no CPU reading (the agent reports `null` where the platform cannot measure it) is
+  ranked after every measured one and shown as a dash, never as 0 percent.
+
+## 2026-11-30: Website, domain and sponsor
+
+### Added
+- **Custom domain `vpsgui.dev`** for the website, with `www`, plain HTTP, and the old
+  `github.io/vpsgui` address all redirecting to it (301). `vpsgui.com` and `vpsgui.online` redirect to
+  it too, keeping path and query. The deploy workflow follows `website/public/CNAME` and builds for the
+  domain root.
+- **Hosting sponsor:** NGP Cloud is credited on the website (a section and the footer), the README and
+  the wiki, using its official logo unmodified. NGP Cloud is run by the project's author, and every
+  surface says so.
+- **Project wiki** with a sidebar and footer: getting started, installation, configuration,
+  authentication, security model, architecture, API reference, CLI and SDKs, development, deployment,
+  troubleshooting, FAQ, the website and Linux packaging.
+- **SEO:** a 1200x630 PNG share image with alt text, PNG icons and a web manifest, `llms.txt`, and
+  `/.well-known/security.txt` (RFC 9116); `robots` directives for large previews; richer structured
+  data; and `scripts/render-images.mjs`, which reproduces the images from the SVG sources.
+- **Responsive layout tests and fixes** for the website.
+- **Container image** workflow: builds the console image for amd64 and arm64 and publishes it to
+  `ghcr.io/notgamerpratham/vpsgui` on a release or a manual run. It has not been run yet.
+- The apt and dnf repository URLs are documented under `vpsgui.dev`, before any repository is
+  published, so users' configuration will never need to move.
+
+### Changed
+- The website footer no longer says "Not affiliated with any hosting provider", which a hosting sponsor
+  makes untrue.
+- The home page description is within the 160 characters a search result shows, and every page has
+  exactly one `<h1>`.
+- The sitemap no longer carries a `lastmod`, because stamping the build date on every page is not a
+  modification date.
+
+### Fixed
+- `robots.txt` no longer blocks `/assets/`, which holds the JavaScript and CSS Google needs to render
+  the page.
+- Share previews now work: `og:image` and `twitter:image` were an SVG, which Facebook, LinkedIn, X,
+  Slack and Discord do not render.
+- **Phone layout:** the Quickstart tab bar was 382 pixels wide and pushed the whole page 51 pixels
+  sideways on a 375-pixel screen. It now scrolls inside its own width.
+- **Tablet layout:** the header controls overflowed the bar at 768 pixels; Search collapses to an icon
+  and the Star link moves to large screens.
+- `security.txt` was built and tested but returned 404 in production, because the artifact upload skips
+  hidden folders. The upload now includes them, and the deploy fails if any built file does not arrive.
+- The deploy deleted every file it did not recognise, which would have removed the custom-domain
+  `CNAME` and detached the domain. It is now preserved and asserted by a test.
+
+## 2026-11-22: Linux packaging and dashboard redesign
+
+### Added
+- **Native packages and an installer**, all bundling Node.js 22 so the host's own Node does not matter:
+  a `.deb` (amd64, arm64, armhf), an `.rpm` (x86_64, aarch64), portable tarballs, and `install.sh`,
+  which verifies the archive against `SHA256SUMS`. The `.deb` and `.rpm` declare a glibc 2.28 floor.
+- **Signed apt and dnf repository tooling**, one key signing both, published by the release workflow
+  once a signing key is configured.
+- Smoke tests that install each format for real on a systemd host: `.deb` and installer on Ubuntu,
+  `.rpm` and installer on Rocky Linux 8.10 and 9.8.
+- `docs/LINUX_INSTALLATION.md`, which states what was tested and what was only built.
+
+### Changed
+- **Dashboard redesign:** the Obsidian Mono theme, pill buttons, and a rebuilt command palette and
+  quick launcher.
+
+### Security
+- The packages keep the agent on loopback, mode `0600` on the token file, and never regenerate the
+  token on an upgrade or reinstall. `/var/backups/vpsgui` is never touched by any removal.
+
+## 2026-08-26: Live services, nginx hardening and website search
+
+### Added
+- **Real-time systemd services:** the Services page refreshes itself, backs off exponentially while the
+  agent is failing, and stops on 401, 403 or 429 so a stale token cannot re-arm the agent's lockout
+  (`src/lib/livePoll.ts`, unit tested).
+- Website: documentation search, OS-tabbed install instructions, and a count-free community section.
+
+### Security
+- nginx security headers on every response, including error pages, covered by `tests/nginxConfig.test.ts`.
+
+### Removed
+- The contributors workflow and its README table, which advertised a single contributor.
+
+## 2026-08-17 to 2026-08-25: Agent hardening, accounts and SDKs
+
+### Added
+- **Dashboard accounts:** real sign-in with scrypt-hashed passwords (`users.db`, mode `0600`), an
+  HttpOnly SameSite=Strict session cookie, 12-hour in-memory sessions, and a first-account bootstrap
+  that needs the agent token (2026-08-20). This replaced a login page that only set a browser flag.
+- **Deployments, backups and secrets,** with an AES-256-GCM encrypted secret store, and Docker image
+  removal (2026-08-19).
+- Six agent endpoints that had been returning 404, implemented from real host state, and route aliases
+  so no navigation link is dead (2026-08-18).
+- IP geolocation proxied through ipinfo.io so the token stays on the server (2026-08-19).
+- Optional pm2 supervision of the agent via `AGENT_PROCESS_MANAGER` (2026-08-18).
+- `AGENT_MAX_UPLOAD_MB` to cap file uploads (2026-08-25).
+- **Node and Python SDKs and CLI,** rewritten against the real agent API (2026-08-19), with a publish
+  workflow gated on a GitHub Release (2026-08-20).
+- Continuous integration for the console, the agent and both SDKs, under both Node and Bun
+  (2026-08-17); an error boundary around the app (2026-08-21); issue templates (2026-08-25).
+
+### Changed
+- `AGENT_FILE_ROOTS` defaults to the whole filesystem, because this is a host administration tool; the
+  credential deny list still applies at any setting (2026-08-19).
+- The Node SDK package was renamed while its publishing metadata was fixed (2026-08-19); it is
+  published as `vpsgui`.
+
+### Fixed
+- The failed-authentication lockout is per client, and the UI no longer re-arms it (2026-08-18).
+- The nginx deploy rolls the vhost back when `nginx -t` fails and never creates a duplicate
+  `default_server` (2026-08-18).
+
+### Security
+- Bearer-token authentication on every endpoint except the health check, with a constant-time
+  comparison and a lockout after ten failed attempts.
+- Credential files (`shadow`, `sudoers`, SSH private keys, `*.pem`, `*.key` and the agent's own state
+  files) are refused even inside an allowed file root; CORS is deny-by-default; the web terminal can be
+  disabled with `AGENT_ENABLE_SHELL=0`.
+
+## 2026-08-04 to 2026-08-17: First commits
+
+### Added
+- The first console: React, TypeScript, Vite, Zustand and Tailwind, with the zero-dependency Node.js
+  agent that serves real telemetry from `/proc` plus Docker, files, systemd, firewall and network
+  endpoints (2026-08-17).
+- Project scaffolding: contributing guide, editor configuration, `.env` examples and developer docs
+  (2026-08-04 and 2026-08-05).

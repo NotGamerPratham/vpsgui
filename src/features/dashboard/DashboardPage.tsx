@@ -37,6 +37,7 @@ import { dockerService } from '../../services/dockerService';
 import { metricsService } from '../../services/metricsService';
 import { getTelemetryHaltReason } from '../../services/telemetryPoller';
 import { copyToClipboard } from '../../lib/clipboard';
+import { DashboardInsights } from './DashboardInsights';
 
 interface ChartTelemetryPoint extends TelemetryPoint {
   timeLabel: string;
@@ -596,6 +597,13 @@ export function DashboardPage() {
           </div>
         </Card>
       </section>
+
+      {/* What needs a person now, plus processes, disks, units and health checks. Docker problems are
+          shown by the Containers card, so a failed read is passed as undefined and not nagged about twice. */}
+      <DashboardInsights
+        telemetry={latestTelemetry}
+        containers={dockerError || containers === null ? undefined : containers}
+      />
 
       {/* Main Analytical Row: Live Telemetry Chart + Host Profile */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-3">

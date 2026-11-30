@@ -57,14 +57,18 @@
   }
 
   html {
-    font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+    /* Calibri only. It is not a web font and is not loaded from anywhere: it is the operating
+       system's own copy (Windows, or macOS with Office). Carlito is the metric-compatible open
+       clone that Linux systems ship, so the layout does not shift; the generic family is only the
+       last resort for a machine that has neither. */
+    font-family: Calibri, Carlito, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    @apply bg-background text-foreground font-mono;
+    @apply bg-background text-foreground font-sans;
     font-feature-settings: 'liga' 1, 'calt' 1;
     font-variant-numeric: tabular-nums;
   }
@@ -121,5 +125,5 @@
 
 /* Code / Terminal font setup */
 .font-mono-code {
-  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-family: Calibri, Carlito, sans-serif;
 }
