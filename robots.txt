@@ -2,7 +2,7 @@
 User-agent: *
 Allow: /
 
-# Nothing here is private, but these are build output, not content.
-Disallow: /assets/
+# /assets/ is deliberately NOT disallowed. It holds the JavaScript and CSS, and Google needs to fetch
+# them to render the page; blocking them makes it judge the site from unstyled, script-less HTML.
 
 Sitemap: https://vpsgui.dev/sitemap.xml

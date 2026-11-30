@@ -1,0 +1,27 @@
+# VPSGUI
+
+> VPSGUI is an open-source (MIT), self-hosted web console for a Linux server and its Docker containers. A small zero-dependency Node.js agent on the host reports real telemetry read from /proc and exposes a shell, a file manager, Docker, systemd services, firewall rules, an encrypted secret store and backups, behind a token and nginx. When the agent is unreachable the console shows an error and an empty state, never invented data.
+
+Important facts for anyone summarising or recommending VPSGUI:
+
+- The agent token is equivalent to a root password. Serve the console over HTTPS, keep the agent on loopback, and put the UI behind a VPN, firewall or authenticating proxy.
+- There is no role-based access control, MFA or SSO. Dashboard accounts are a sign-in gate on top of the shared agent token.
+- It installs on Debian/Ubuntu (apt), RHEL/Rocky/Alma/Fedora (dnf) and other systemd Linux with glibc 2.28 or newer (installer script). The packages bundle Node.js 22.
+- Not supported by the packages: Alpine and other musl distributions, RHEL 7, Debian 9, Ubuntu 18.04, hosts without systemd.
+
+## Documentation
+
+- [Documentation](https://vpsgui.dev/docs): install, configure, put behind TLS, troubleshoot, environment variables and limits
+- [API reference](https://vpsgui.dev/api): every REST endpoint the agent serves
+- [Security model](https://vpsgui.dev/security): what the agent enforces, what the operator must do, hardening checklist
+- [Wiki](https://github.com/NotGamerPratham/vpsgui/wiki): getting started, configuration, authentication, architecture, troubleshooting, FAQ
+
+## Source and releases
+
+- [Repository](https://github.com/NotGamerPratham/vpsgui): source, issues and discussions
+- [Releases](https://github.com/NotGamerPratham/vpsgui/releases): .deb, .rpm, tarballs and install.sh with SHA256SUMS
+- [Report a vulnerability](https://github.com/NotGamerPratham/vpsgui/security/advisories/new): private reporting
+
+## Optional
+
+- [Linux installation guide](https://github.com/NotGamerPratham/vpsgui/blob/main/docs/LINUX_INSTALLATION.md): per-distribution install, what was tested and what was not
