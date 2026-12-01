@@ -2,7 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { downloadLabel, isDownloadable, isOnServer, parseImageRef } from '../src/features/catalog/catalogLogic';
+import {
+  HOST_PORT_REMAP,
+  downloadLabel,
+  hostPortFor,
+  isDownloadable,
+  isOnServer,
+  parseImageRef,
+  portRemaps,
+  runCommandFor,
+} from '../src/features/catalog/catalogLogic';
 import type { CatalogItem } from '../src/types/catalog';
 import type { DockerImageItem } from '../src/types/docker';
 
@@ -113,6 +122,49 @@ describe('downloadLabel', () => {
   });
 });
 
+describe('runCommandFor: host ports VPSGUI already holds', () => {
+  it('moves port 80 aside, because the console\x27s own nginx holds it', () => {
+    // Regression: the generated "-p 80:80" made docker fail with "address already in use" on every
+    // host running VPSGUI, for filebrowser and twelve other entries.
+    const cmd = runCommandFor(item({ id: 'filebrowser', image: 'filebrowser/filebrowser:latest', defaultPorts: [80] }));
+    expect(cmd).toBe('docker run -d --name filebrowser -p 8080:80 filebrowser/filebrowser:latest');
+  });
+
+  it('moves 80 and 443 together, and keeps the container side unchanged', () => {
+    const cmd = runCommandFor(item({ id: 'caddy', image: 'caddy:2', defaultPorts: [80, 443] }));
+    expect(cmd).toContain('-p 8080:80');
+    expect(cmd).toContain('-p 8443:443');
+  });
+
+  it('leaves every other port alone', () => {
+    const cmd = runCommandFor(item({ id: 'postgres', image: 'postgres:16-alpine', defaultPorts: [5432], defaultEnv: { POSTGRES_PASSWORD: 'change-me' } }));
+    expect(cmd).toBe('docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=change-me postgres:16-alpine');
+  });
+
+  it('never maps onto the agent\x27s own port', () => {
+    expect(hostPortFor(46509)).not.toBe(46509);
+  });
+
+  it('passes an install command through untouched, and returns null when there is nothing to run', () => {
+    expect(runCommandFor(item({ installCommand: 'curl -fsSLO https://example.com/x.iso' }))).toBe('curl -fsSLO https://example.com/x.iso');
+    expect(runCommandFor(item({}))).toBeNull();
+  });
+
+  it('reports which ports it moved, so the operator is told and not surprised', () => {
+    expect(portRemaps(item({ defaultPorts: [80, 5432, 443] }))).toEqual([
+      { from: 80, to: 8080 },
+      { from: 443, to: 8443 },
+    ]);
+    expect(portRemaps(item({ defaultPorts: [5432] }))).toEqual([]);
+    expect(portRemaps(item({}))).toEqual([]);
+  });
+
+  it('never remaps one reserved port onto another', () => {
+    const targets = Object.values(HOST_PORT_REMAP);
+    for (const reserved of Object.keys(HOST_PORT_REMAP).map(Number)) expect(targets).not.toContain(reserved);
+  });
+});
+
 describe('catalog page wiring', () => {
   const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf-8');
   const PAGE = read('src/features/catalog/CatalogPage.tsx');
@@ -133,6 +185,11 @@ describe('catalog page wiring', () => {
 
   it('re-reads the image list after a successful download instead of assuming it', () => {
     expect(PAGE).toMatch(/if \(res\.success\) void loadImages\(\)/);
+  });
+
+  it('builds its run command through the shared function, not a private copy', () => {
+    expect(PAGE).toMatch(/const commandFor = runCommandFor/);
+    expect(PAGE).not.toMatch(/-p ${p}:${p}/);
   });
 
   it('keeps a way to copy the command, and uses only Lucide icons', () => {

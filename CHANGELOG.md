@@ -44,6 +44,10 @@ Components carry their own version numbers today:
   `font-sans` now resolve to the same family, which also applies to the terminal and code samples.
 
 ### Fixed
+- The catalog's generated `docker run` command no longer binds host ports VPSGUI itself holds. A
+  `-p 80:80` failed with "address already in use" on every VPSGUI host (the console's nginx owns 80
+  and 443), which hit filebrowser and twelve other entries. The host side is now moved (80 to 8080,
+  443 to 8443), the container side is unchanged, and the card says which port was moved.
 - The dashboard never presents an unreadable or empty source as healthy. A source that failed to read
   is named as such; one that came back empty (for example disks and units on a host the agent cannot
   inspect) is reported as "not checked", and the all-clear names only what was actually checked.

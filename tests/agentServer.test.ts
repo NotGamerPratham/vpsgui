@@ -8,6 +8,7 @@
  * fail, and probed port 8080 where the agent has never listened.
  */
 
+import { runCommandFor } from '../src/features/catalog/catalogLogic';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
@@ -236,6 +237,20 @@ describe('agent: host inventory endpoints', () => {
       // .toLocaleString() on downloadsCount, so an invented number here would hide a real crash.
       expect(item.downloadsCount).toBeNull();
       expect(item.rating).toBeNull();
+    }
+  });
+
+  it('generates no run command that collides with the ports VPSGUI itself holds', async () => {
+    // The console\x27s nginx is on 80 and 443 and the agent on 46509. A command that binds one of them
+    // on the host fails with "address already in use" on every VPSGUI server.
+    const items = await (await fetch(`${BASE}/api/v1/catalog`, { headers: AUTH })).json();
+    const taken = new Set([80, 443, 46509]);
+    for (const item of items) {
+      const cmd = runCommandFor(item);
+      if (!cmd || item.installCommand) continue;
+      for (const m of cmd.matchAll(/-p (d+):d+/g)) {
+        expect(taken.has(Number(m[1])), `${item.id}: ${cmd}`).toBe(false);
+      }
     }
   });
 
