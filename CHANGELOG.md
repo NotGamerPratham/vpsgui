@@ -43,7 +43,28 @@ Components carry their own version numbers today:
   operating system; Carlito is the metric-compatible open clone Linux systems ship. `font-mono` and
   `font-sans` now resolve to the same family, which also applies to the terminal and code samples.
 
+### Security
+- Backup restore inspects an archive before extracting it. An uploaded archive is untrusted input to a
+  process running as root, and the restore only confined the destination, not what tar writes inside
+  it. Archives with absolute or `..` member names, hard links pointing outside the tree, special files,
+  or a member written through one of the archive's own symlinks are refused. Current GNU tar already
+  declines the symlink case; this makes the guarantee independent of the tar build on the host.
+- An overwriting file upload keeps the mode of the file it replaces. The temporary file is 0644, so
+  replacing a 0600 file used to leave it world-readable.
+- Production dependencies are clean again: `react-router` (ReDoS and an Origin-validation CSRF bypass)
+  and the website's advisories are updated. What remains is development-only (vitest and esbuild
+  tooling) and needs major-version bumps, so it is left for a separate change.
+
 ### Fixed
+- A request body that was valid JSON but not an object (`null`, an array, a number) used to throw on
+  the first field read and came back as a 500. It is now a 400.
+- A malformed percent-escape in a cookie (`%`) made `decodeURIComponent` throw, failing every request
+  that carried it. The raw value is used instead.
+- The failed-sign-in counter was wiped by the cleanup sweep every minute, so a client could make nine
+  guesses a minute indefinitely without ever reaching the lockout. Counters now survive until the
+  lockout window has passed.
+- Two catalog tests asserted nothing: a regex missing its backslash (`(d+)` for `(\d+)`) never matched,
+  and `${p}` inside a regex literal is an anchor, not interpolation. Both now fail when they should.
 - The catalog's generated `docker run` command no longer binds host ports VPSGUI itself holds. A
   `-p 80:80` failed with "address already in use" on every VPSGUI host (the console's nginx owns 80
   and 443), which hit filebrowser and twelve other entries. The host side is now moved (80 to 8080,

@@ -143,8 +143,9 @@ function isLockedOut(ip)
 
 function recordAuthFailure(ip)
 {
-  const entry = authFailures.get(ip) || { count: 0, lockedUntil: 0 };
+  const entry = authFailures.get(ip) || { count: 0, lockedUntil: 0, last: 0 };
   entry.count += 1;
+  entry.last = Date.now();
   if (entry.count >= AUTH_MAX_FAILURES) {
     entry.lockedUntil = Date.now() + AUTH_LOCKOUT_MS;
     entry.count = 0;
@@ -359,11 +360,16 @@ function parseCookies(req)
 {
   const header = req.headers.cookie;
   if (!header) return {};
-  const out = {};
+  const out = Object.create(null);
   for (const part of header.split(';')) {
     const eq = part.indexOf('=');
     if (eq < 0) continue;
-    out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
+    const raw = part.slice(eq + 1).trim();
+    // decodeURIComponent throws on a stray "%". A cookie is client-controlled, so one malformed value
+    // must not turn every request that carries it into a 500; keep the raw text instead.
+    let value = raw;
+    try { value = decodeURIComponent(raw); } catch (e) { /* keep raw */ }
+    out[part.slice(0, eq).trim()] = value;
   }
   return out;
 }
@@ -438,12 +444,16 @@ function isAuthorized(req)
   return authenticateRequest(req) !== null;
 }
 
-// Drop lockout entries that have expired so the map cannot grow without bound.
+// Drop entries that are neither locked nor recent, so the map cannot grow without bound. An entry that
+// has failures but is not locked yet must SURVIVE the sweep: deleting it every minute reset the count,
+// so a client could make 9 guesses a minute indefinitely without ever reaching the lockout.
 setInterval(() =>
 {
   const now = Date.now();
   for (const [ip, entry] of authFailures) {
-    if (!entry.lockedUntil || entry.lockedUntil <= now) authFailures.delete(ip);
+    const locked = entry.lockedUntil && entry.lockedUntil > now;
+    const stale = now - (entry.last || 0) > AUTH_LOCKOUT_MS;
+    if (!locked && stale) authFailures.delete(ip);
   }
 }, 60000).unref();
 
@@ -3023,6 +3033,60 @@ async function deleteBackup(name)
   }
 }
 
+// One line of `tar -tvz` output: type, mode, owner, size, date, time, then "name" (plus " -> target" for a
+// symlink or " link to target" for a hard link).
+const TAR_LISTING_LINE = /^([-dlh])\S*\s+\S+\s+\d+(?:,\d+)?\s+\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})? (.*)$/;
+
+/**
+ * Decide whether a `tar -tvz` listing is safe to extract under a destination directory.
+ *
+ * A restore is confined by checking the DESTINATION, but tar then writes whatever the archive says. An
+ * uploaded archive could carry a symlink member (`link -> /etc`) followed by a file inside it
+ * (`link/cron.d/x`), which tar writes straight through the link, outside every configured file root.
+ * That bypasses the confinement even on an agent started with AGENT_ENABLE_SHELL=0.
+ *
+ * Refused: absolute names and `..` segments, device nodes and other special files, hard links that point
+ * outside the tree, and any member that sits underneath a symlink member from the same archive. A
+ * symlink on its own is fine (a backed-up web root commonly has them); it is only dangerous when a later
+ * member is written through it. Fails closed: a line this cannot parse refuses the whole archive.
+ */
+function checkArchiveListing(listing)
+{
+  const links = new Set();
+  const escapes = (p) => p.startsWith('/') || p.split('/').includes('..');
+
+  for (const line of String(listing).split('\n')) {
+    if (!line.trim()) continue;
+    const m = TAR_LISTING_LINE.exec(line);
+    if (!m) return { ok: false, reason: 'The archive listing could not be read, so it was not extracted.' };
+
+    const type = m[1];
+    let name = m[2];
+    let target = null;
+    if (type === 'l') {
+      const i = name.indexOf(' -> ');
+      if (i >= 0) { target = name.slice(i + 4); name = name.slice(0, i); }
+    } else if (type === 'h') {
+      const i = name.indexOf(' link to ');
+      if (i >= 0) { target = name.slice(i + 9); name = name.slice(0, i); }
+    }
+
+    if (escapes(name)) return { ok: false, reason: `Unsafe path in archive: ${name}` };
+    if (type === 'h' && (target === null || escapes(target))) {
+      return { ok: false, reason: `Unsafe hard link in archive: ${name}` };
+    }
+
+    const parts = name.split('/').filter((p) => p && p !== '.');
+    for (let i = 1; i < parts.length; i += 1) {
+      if (links.has(parts.slice(0, i).join('/'))) {
+        return { ok: false, reason: `Archive writes through a symlink: ${name}` };
+      }
+    }
+    if (type === 'l') links.add(parts.join('/'));
+  }
+  return { ok: true };
+}
+
 /** Extract an archive back over a destination inside the file roots. */
 async function restoreBackup(name, destination)
 {
@@ -3039,6 +3103,11 @@ async function restoreBackup(name, destination)
   }
 
   try {
+    // Look inside before extracting: an uploaded archive is untrusted input to a root process.
+    const listing = await run('tar', ['-tvzf', archive], { timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
+    const verdict = checkArchiveListing(listing);
+    if (!verdict.ok) return { status: 400, body: { success: false, error: verdict.reason } };
+
     await run('tar', ['xzf', archive, '-C', safe.path], { timeout: 600000 });
     return { status: 200, body: { success: true, restoredTo: safe.path } };
   } catch (e) {
@@ -3481,7 +3550,14 @@ function parseJsonBody(req, limit = MAX_JSON_BODY_BYTES)
     req.on('end', () =>
     {
       try {
-        finish({ body: JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}') });
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
+        // Every handler reads fields off the body. A bare `null`, number or array parsed fine and then
+        // threw on the first property access, surfacing as a 500 instead of the client's mistake.
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+          finish({ error: 'Request body must be a JSON object', status: 400 });
+          return;
+        }
+        finish({ body });
       } catch (e) {
         finish({ error: 'Malformed JSON body', status: 400 });
       }
@@ -4258,6 +4334,10 @@ async function handleRequest(req, res)
         req.pipe(stream);
       });
 
+      // The temp file is created 0644. Renaming it over an existing file would silently widen a 0600
+      // file (a key, an env file) to world-readable, so an overwrite keeps the mode it replaces.
+      const prior = await fsp.stat(safe.path).catch(() => null);
+      if (prior && prior.isFile()) await fsp.chmod(tmpPath, prior.mode & 0o7777).catch(() => { });
       await fsp.rename(tmpPath, safe.path);
       sendJson(res, 200, { success: true, path: safe.path, sizeBytes: written });
     } catch (e) {

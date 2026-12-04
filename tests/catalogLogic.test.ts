@@ -189,7 +189,8 @@ describe('catalog page wiring', () => {
 
   it('builds its run command through the shared function, not a private copy', () => {
     expect(PAGE).toMatch(/const commandFor = runCommandFor/);
-    expect(PAGE).not.toMatch(/-p ${p}:${p}/);
+    // A plain substring check: inside a regex literal `${p}` is not interpolation, and `$` is an anchor.
+    expect(PAGE.includes('-p ${p}:${p}')).toBe(false);
   });
 
   it('keeps a way to copy the command, and uses only Lucide icons', () => {
