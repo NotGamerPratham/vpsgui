@@ -223,6 +223,17 @@ vpsgui ls /etc                     # list a directory on the host
 vpsgui exec 'systemctl status nginx'
 ```
 
+Add a dashboard account in one command, from any machine you have signed in on:
+
+```bash
+vpsgui create alice
+```
+
+It asks for the password twice with echo off. `vpsgui create alice <password>` also works for a quick
+one, but a password typed on the command line stays in your shell history, so the command says so.
+The first account on a host becomes its owner and later ones default to `admin` (`--role` picks
+another). It needs the agent token, which a signed-in `vpsgui` already has.
+
 Several hosts are several profiles; `--profile` works on every command. In CI, set
 `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence over any
 saved profile, so nothing touches the disk.

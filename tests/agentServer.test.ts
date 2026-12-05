@@ -28,6 +28,7 @@ const AUTH = { Authorization: `Bearer ${TOKEN}` };
 let child: ChildProcess;
 let sandboxRoot: string;
 let backupDir: string;
+let usersDb: string;
 
 async function waitForHealth(timeoutMs = 15000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -49,6 +50,8 @@ beforeAll(async () => {
 
   // Own backup directory, so restore tests never touch (or need write access to) /var/backups.
   backupDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-agent-backups-'));
+  // Own account store, so account tests never write agent/users.db.
+  usersDb = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-agent-users-')), 'users.db');
 
   child = spawn(process.execPath, [SERVER_PATH], {
     env: {
@@ -58,6 +61,7 @@ beforeAll(async () => {
       AGENT_TOKEN: TOKEN,
       AGENT_FILE_ROOTS: sandboxRoot,
       AGENT_BACKUP_DIR: backupDir,
+      AGENT_USERS_DB: usersDb,
     },
     stdio: 'ignore',
   });
@@ -69,6 +73,7 @@ afterAll(async () => {
   child?.kill();
   if (sandboxRoot) await fs.rm(sandboxRoot, { recursive: true, force: true });
   if (backupDir) await fs.rm(backupDir, { recursive: true, force: true });
+  if (usersDb) await fs.rm(path.dirname(usersDb), { recursive: true, force: true });
 });
 
 describe('agent: authentication', () => {
@@ -1380,5 +1385,98 @@ describe('agent: IP geolocation proxy', () => {
     expect(typeof info.ipinfoConfigured).toBe('boolean');
     // The token is an API credential; the info endpoint must never carry it.
     expect(JSON.stringify(info)).not.toMatch(/token/i);
+  });
+});
+
+describe('agent: account creation (vpsgui create)', () => {
+  const PW = 'correct horse battery staple';
+  const post = (body: unknown, headers: Record<string, string> = AUTH) =>
+    fetch(`${BASE}/api/v1/auth/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const login = (username: string, password: string) =>
+    fetch(`${BASE}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+
+  it('needs the agent token, not just any request', async () => {
+    const res = await post({ username: 'nobody', password: PW }, {});
+    expect(res.status).toBe(401);
+    expect((await res.json()).error).toMatch(/agent token/i);
+  });
+
+  it('makes the first account on a host its owner, and opens no session', async () => {
+    const res = await post({ username: 'Owner.One', password: PW });
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    // Names are stored lower-case, and nothing secret comes back.
+    expect(body.user).toMatchObject({ username: 'owner.one', role: 'owner' });
+    expect(JSON.stringify(body)).not.toMatch(/hash|password/i);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('makes later accounts admins unless told otherwise, and honours a role', async () => {
+    const admin = await (await post({ username: 'second', password: PW })).json();
+    expect(admin.user.role).toBe('admin');
+    const viewer = await (await post({ username: 'watcher', password: PW, role: 'viewer' })).json();
+    expect(viewer.user.role).toBe('viewer');
+  });
+
+  it('lets the new account sign in with the password it was given', async () => {
+    const ok = await login('second', PW);
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).user.username).toBe('second');
+    expect((await login('second', `${PW}x`)).status).toBe(401);
+  });
+
+  it('refuses a duplicate name, case-insensitively', async () => {
+    const res = await post({ username: 'SECOND', password: PW });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/already exists/);
+  });
+
+  it('refuses a weak password, a bad name and an unknown role, saying which', async () => {
+    const weak = await post({ username: 'weakling', password: 'short' });
+    expect(weak.status).toBe(400);
+    expect((await weak.json()).error).toMatch(/at least 12/);
+
+    const name = await post({ username: 'no spaces!', password: PW });
+    expect(name.status).toBe(400);
+    expect((await name.json()).error).toMatch(/Username/);
+
+    const role = await post({ username: 'roleless', password: PW, role: 'god' });
+    expect(role.status).toBe(400);
+    expect((await role.json()).error).toMatch(/Role must be one of/);
+
+    // None of the refusals left an account behind.
+    expect((await login('weakling', PW)).status).toBe(401);
+    expect((await login('roleless', PW)).status).toBe(401);
+  });
+
+  it('does not let a dashboard session create accounts, only the token can', async () => {
+    const session = await login('second', PW);
+    const cookie = (session.headers.get('set-cookie') ?? '').split(';')[0];
+    expect(cookie).toMatch(/=/);
+    const res = await post({ username: 'sneaky', password: PW }, { Cookie: cookie });
+    expect(res.status).toBe(401);
+    expect((await login('sneaky', PW)).status).toBe(401);
+  });
+
+  it('keeps every account when several are created at once', async () => {
+    const names = ['par1', 'par2', 'par3', 'par4', 'par5'];
+    const results = await Promise.all(names.map((n) => post({ username: n, password: PW })));
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
+    // The store is read-modify-write; without a lock the later writes would drop the earlier ones.
+    for (const n of names) expect((await login(n, PW)).status, n).toBe(200);
+  });
+
+  it('stores only a salted hash, never the password', async () => {
+    const raw = await fs.readFile(usersDb, 'utf-8');
+    expect(raw).not.toContain(PW);
+    expect(raw).toMatch(/"passwordHash"/);
   });
 });

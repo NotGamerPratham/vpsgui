@@ -271,6 +271,25 @@ jobs:
           vpsgui whoami | grep -q 'Token accepted'
           vpsgui status | grep -q 'cpu'
 
+      # `vpsgui create` must behave the same from either package, and the account it makes must be
+      # able to sign in. The password is piped, the way a script would give it.
+      - name: Both CLIs create a dashboard account that can sign in
+        env:
+          VPSGUI_CONFIG_DIR: /tmp/vpsgui-cli-node
+        run: |
+          echo 'node-made password 1' | node sdk/node/dist/cli.js create ci.node
+          echo 'python-made password 1' | vpsgui create ci.python --role viewer
+          for pair in 'ci.node:node-made password 1' 'ci.python:python-made password 1'; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+              -d "{\"username\":\"${pair%%:*}\",\"password\":\"${pair#*:}\"}" \
+              http://127.0.0.1:46509/api/v1/auth/login)"
+            test "${code}" = 200 || { echo "${pair%%:*} could not sign in (HTTP ${code})"; exit 1; }
+          done
+          # A taken name is refused, not silently accepted.
+          if echo 'node-made password 1' | node sdk/node/dist/cli.js create ci.node; then
+            echo "FAIL: created a duplicate account" >&2; exit 1
+          fi
+
       - name: The shared config contract holds from both sides
         run: |
           npm ci

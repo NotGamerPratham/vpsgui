@@ -14,7 +14,9 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import re
 import sys
+from urllib.parse import urlparse
 from typing import Any, Dict, List, Optional, Sequence
 
 from vpsgui.client import VpsguiClient, VpsguiError
@@ -29,7 +31,7 @@ from vpsgui.config import (
     write_config,
 )
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 # ---------------------------------------------------------------------------
 # Output
@@ -393,6 +395,58 @@ def cmd_exec(args: argparse.Namespace) -> int:
     return 0 if result.get("success") else 1
 
 
+ROLES = ("owner", "admin", "devops", "developer", "viewer")
+
+
+def cmd_create(args: argparse.Namespace) -> int:
+    """Create a dashboard account: ``vpsgui create <username> [password]``.
+
+    The password is optional on purpose. Given on the command line it works (that is the quick
+    form), but it lands in shell history and the process list, so the command says so and the docs
+    lead with the prompt, which asks twice and echoes nothing.
+    """
+    creds = load_credentials(getattr(args, "profile", None))
+    if creds is None:
+        raise CliError("Not signed in.", "Run: vpsgui login")
+    url, token, _ = creds
+
+    username = (args.username or input("Username: ")).strip()
+    if not username:
+        raise CliError("No username entered.")
+
+    if args.role is not None and args.role not in ROLES:
+        raise CliError("Role must be one of: " + ", ".join(ROLES))
+
+    password = args.password
+    if password is not None:
+        sys.stderr.write(
+            f"{yellow('note')} {dim('A password on the command line stays in shell history. Leave it off to be asked instead.')}\n"
+        )
+    elif sys.stdin.isatty():
+        password = getpass.getpass("Password: ")
+        if getpass.getpass("Repeat password: ") != password:
+            raise CliError("The two passwords do not match.")
+    else:
+        password = sys.stdin.readline().rstrip("\n")
+    if not password:
+        raise CliError("No password entered.")
+
+    # The password travels to the agent over whatever URL the profile uses. Plain HTTP to another
+    # machine means it crosses the network readable, which is worth a line before it happens.
+    host = urlparse(url).hostname or ""
+    if url.startswith("http://") and host not in ("localhost", "127.0.0.1", "::1"):
+        sys.stderr.write(
+            f"{yellow('warning')} {url} is plain HTTP, so this password crosses the network "
+            "unencrypted. Prefer https, or an SSH tunnel.\n"
+        )
+
+    client = VpsguiClient(base_url=url, token=token)
+    account = client.accounts.create(username, password, args.role)
+    out(f"{green('Created')} account {bold(account['username'])} {dim('(' + account['role'] + ')')}")
+    out(f"{dim('dashboard')}  {re.sub(r'/api/v1$', '', url)}/")
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
@@ -426,6 +480,11 @@ def build_parser() -> argparse.ArgumentParser:
     logout.add_argument("--all", action="store_true", help="Remove every profile")
 
     add("whoami", "Show the active profile and confirm the agent accepts it", cmd_whoami)
+    create = add("create", "Create a dashboard account (asks for the password if you leave it off)", cmd_create)
+    create.add_argument("username", nargs="?", help="Username: 3-32 letters, digits, dot, underscore or hyphen")
+    create.add_argument("password", nargs="?", help="Password, 12+ characters (ends up in shell history)")
+    create.add_argument("--role", help="owner, admin, devops, developer or viewer (default admin)")
+
     add("profiles", "List saved hosts", cmd_profiles)
 
     use = add("use", "Switch the default host", cmd_use)

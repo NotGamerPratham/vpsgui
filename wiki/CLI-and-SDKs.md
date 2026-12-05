@@ -39,9 +39,15 @@ vpsgui health                      # exits non-zero on a red check
 vpsgui ps                          # docker containers
 vpsgui ls /etc                     # list a directory on the host
 vpsgui exec 'systemctl status nginx'
+vpsgui create alice                # add a dashboard account; asks for the password
 ```
 
 `vpsgui health` is built for monitoring: use it as a cron job or CI gate.
+
+`vpsgui create <username> [password]` adds a dashboard account. Leave the password off and it asks
+twice with echo off (a password typed on the command line stays in shell history, and the command
+says so). The first account on a host is its `owner`, later ones default to `admin`, and `--role`
+picks `owner`, `admin`, `devops`, `developer` or `viewer`. See [[Authentication]].
 
 ## Node.js / TypeScript SDK
 

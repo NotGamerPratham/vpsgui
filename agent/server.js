@@ -34,7 +34,7 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
-const AGENT_VERSION = '1.7.0';
+const AGENT_VERSION = '1.8.0';
 
 const PORT = Number.parseInt(process.env.PORT || '46509', 10);
 // Bind to loopback by default. The agent grants root-equivalent control of the host, so it must not
@@ -171,7 +171,8 @@ function recordAuthFailure(ip)
 // scripts depend on it. It remains root-equivalent.
 // ---------------------------------------------------------------------------
 
-const USERS_DB_FILE = path.join(__dirname, 'users.db');
+// AGENT_USERS_DB moves the store (tests use a temp file; an operator can put it on another volume).
+const USERS_DB_FILE = process.env.AGENT_USERS_DB || path.join(__dirname, 'users.db');
 
 /** scrypt cost. N=16384/r=8 needs ~16 MB per hash, which is inside Node's 32 MB default. */
 const SCRYPT_N = 16384;
@@ -227,6 +228,20 @@ async function verifyPassword(password, stored)
   const expected = Buffer.from(hashHex, 'hex');
   if (expected.length !== derived.length) return false;
   return crypto.timingSafeEqual(derived, expected);
+}
+
+// The roles a dashboard account can hold. The console reads the same list.
+const ACCOUNT_ROLES = ['owner', 'admin', 'devops', 'developer', 'viewer'];
+
+// Serialises read-modify-write cycles on the account store. A cycle reads the file, waits (hashing,
+// disk) and writes it back, so two overlapping requests would each start from the same snapshot and
+// the later write would silently drop the earlier one's account.
+let usersLock = Promise.resolve();
+function withUsersLock(fn)
+{
+  const run = usersLock.then(fn);
+  usersLock = run.catch(() => { });
+  return run;
 }
 
 /** Read the account store. A missing file means "no accounts yet", not an error. */
@@ -3732,12 +3747,79 @@ async function handleRequest(req, res)
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    await writeUsers([user]);
+    // Re-check inside the lock: two first-run requests must not both win.
+    const created = await withUsersLock(async () => {
+      if ((await readUsers()).length > 0) return false;
+      await writeUsers([user]);
+      return true;
+    });
+    if (!created) {
+      sendJson(res, 409, { error: 'An account already exists. Sign in instead.' });
+      return;
+    }
     console.log(`[VPSGUI Agent] Dashboard account created: ${username}`);
 
     const token = createSession(user);
     setSessionCookie(res, req, token);
     sendJson(res, 200, { user: { id: user.id, username: user.username, role: user.role } });
+    return;
+  }
+
+  // Create a dashboard account from a script or `vpsgui create`. Unlike bootstrap this works any time,
+  // so it is gated harder, not softer: the caller must hold the agent token itself, never just a
+  // dashboard session. The token is already root-equivalent (it can run any command), so this hands
+  // out nothing it does not already carry. It opens no session: whoever the account is for signs in.
+  if (method === 'POST' && pathname === '/api/v1/auth/accounts') {
+    if (isLockedOut(ip)) {
+      sendJson(res, 429, { error: 'Too many failed attempts. Try again later.' });
+      return;
+    }
+    if (!hasAgentToken(req)) {
+      recordAuthFailure(ip);
+      sendJson(res, 401, { error: 'Creating an account requires the agent token' });
+      return;
+    }
+    const parsed = await parseJsonBody(req, 8 * 1024);
+    if (parsed.error) {
+      sendJson(res, parsed.status, { error: parsed.error });
+      return;
+    }
+    const username = normaliseUsername(parsed.body?.username);
+    const password = parsed.body?.password;
+    const invalid = validateCredentials(username, password);
+    if (invalid) {
+      sendJson(res, 400, { error: invalid });
+      return;
+    }
+    const wantedRole = parsed.body?.role;
+    if (wantedRole !== undefined && !ACCOUNT_ROLES.includes(wantedRole)) {
+      sendJson(res, 400, { error: `Role must be one of: ${ACCOUNT_ROLES.join(', ')}` });
+      return;
+    }
+
+    const passwordHash = await hashPassword(password);
+    const result = await withUsersLock(async () => {
+      const users = await readUsers();
+      if (users.some((u) => u.username === username)) return { conflict: true };
+      const now = new Date().toISOString();
+      const user = {
+        id: crypto.randomUUID(),
+        username,
+        // The first account on a host is its owner; later ones default to admin.
+        role: wantedRole || (users.length === 0 ? 'owner' : 'admin'),
+        passwordHash,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await writeUsers([...users, user]);
+      return { user };
+    });
+    if (result.conflict) {
+      sendJson(res, 409, { error: `An account named "${username}" already exists` });
+      return;
+    }
+    console.log(`[VPSGUI Agent] Dashboard account created: ${username} (${result.user.role})`);
+    sendJson(res, 201, { user: { id: result.user.id, username: result.user.username, role: result.user.role } });
     return;
   }
 

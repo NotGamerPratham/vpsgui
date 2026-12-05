@@ -28,5 +28,8 @@ export type {
   CatalogItem,
   AutomationWorkflow,
   QueueJob,
+  AccountRole,
+  AccountInput,
+  Account,
   PackagesResult,
 } from './types';

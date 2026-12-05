@@ -13,14 +13,23 @@ Components carry their own version numbers today:
 
 | Component | Version | Where it is defined |
 |---|---|---|
-| Agent | 1.7.0 | `AGENT_VERSION` in `agent/server.js` |
-| Node SDK and CLI (`vpsgui`) | 1.2.0 | `sdk/node/package.json` |
+| Agent | 1.8.0 | `AGENT_VERSION` in `agent/server.js` |
+| Node SDK and CLI (`vpsgui`) | 1.3.0 | `sdk/node/package.json` |
 | Console | 1.0.0 | `package.json` |
 | Website | 1.0.0 | `website/package.json` |
 
 ## [Unreleased]
 
 ### Added
+- **`vpsgui create <username> [password]`** makes a dashboard account in one command (Node CLI 1.3.0,
+  Python CLI 1.3.0, agent 1.8.0). Leave the password off and it asks twice with echo off; a password
+  on the command line works but stays in shell history, so the command says so. The first account on a
+  host becomes its owner, later ones default to admin, and `--role` picks owner, admin, devops,
+  developer or viewer. It warns before sending a password over plain HTTP to another machine. Behind it
+  is `POST /api/v1/auth/accounts`, which needs the agent token (a dashboard session is refused), works
+  any time rather than only on first run, opens no session, and answers 201, 409 for a taken name, 400
+  with the reason, or 401. Both SDKs gain `accounts.create(...)`. `AGENT_USERS_DB` moves the account
+  store.
 - **Installer TUI and a one-line command** (issue 3). `curl -fsSLo vpsgui-install.sh
   https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh` downloads the installer and, from a
   terminal with no options, opens a colourful text interface under an ASCII VPSGUI logo and the NGP
@@ -70,6 +79,9 @@ Components carry their own version numbers today:
   tooling) and needs major-version bumps, so it is left for a separate change.
 
 ### Fixed
+- Two overlapping first-account requests could both succeed, and any two overlapping writes to the
+  account store could drop one: each read the file, waited on hashing and disk, then wrote its own
+  copy back. Writes to the store now go one at a time.
 - **Installer hardening** (`scripts/install.sh`):
   - The whole script is one function called on its last line, so piping a download that drops
     halfway runs nothing instead of a truncated installer as root.

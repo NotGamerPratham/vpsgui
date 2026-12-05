@@ -30,6 +30,7 @@ vpsgui login vps.example.com
 | `vpsgui ps` | Docker containers |
 | `vpsgui ls [path]` | List a directory on the host |
 | `vpsgui exec <command>` | Run a shell command. Exits non-zero when the command does |
+| `vpsgui create <username> [password]` | Create a dashboard account. Asks for the password (twice, no echo) when you leave it off; `--role` picks owner, admin, devops, developer or viewer |
 | `vpsgui profiles` | List saved hosts |
 | `vpsgui use <profile>` | Switch the default host |
 

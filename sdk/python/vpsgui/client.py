@@ -98,6 +98,7 @@ class VpsguiClient:
         self.databases = _Databases(self)
         self.proxy = _Proxy(self)
         self.terminal = _Terminal(self)
+        self.accounts = _Accounts(self)
 
     # -- plumbing ---------------------------------------------------------
 
@@ -394,3 +395,19 @@ class _Terminal(_Resource):
         disabled server-side with ``AGENT_ENABLE_SHELL=0``, in which case the agent returns 403.
         """
         return self._c.request("POST", "/terminal/exec", {"command": command}, timeout=20)
+
+
+class _Accounts(_Resource):
+    def create(self, username: str, password: str, role: Optional[str] = None) -> Dict[str, Any]:
+        """Create a dashboard account and return ``{"id", "username", "role"}``.
+
+        Needs the agent token itself (a dashboard session is refused) and works at any time, not just
+        on first run. It opens no session; the person the account is for signs in. HTTP 409 if the
+        username is taken, 400 if it or the password breaks the rules (the message says which).
+        ``role`` is one of owner, admin, devops, developer, viewer; it defaults to ``owner`` for a
+        host's first account and ``admin`` for every later one.
+        """
+        body: Dict[str, Any] = {"username": username, "password": password}
+        if role:
+            body["role"] = role
+        return self._c.request("POST", "/auth/accounts", body)["user"]

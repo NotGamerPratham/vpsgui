@@ -24,6 +24,7 @@ Changing `AGENT_TOKEN` signs out everything that used the old one.
 | `AGENT_ALLOW_SENSITIVE_FILES` | off | Set to `1` to lift the credential deny list. Almost never what you want. |
 | `AGENT_MAX_UPLOAD_MB` | `100` | Largest single file upload, in MiB. nginx also has a body-size limit. |
 | `AGENT_BACKUP_DIR` | `/var/backups/vpsgui` | Where backups are written. Never purged by any uninstall. |
+| `AGENT_USERS_DB` | `users.db` beside the agent | Where dashboard accounts (salted password hashes, mode 0600) are stored. |
 | `AGENT_DEPLOY_ROOTS` | built-in default | Comma-separated directories the deployments feature works within. |
 | `AGENT_IPINFO_TOKEN` | empty | Optional ipinfo.io token for IP geolocation. Held here, never in the frontend bundle. |
 
