@@ -21,6 +21,18 @@ Components carry their own version numbers today:
 ## [Unreleased]
 
 ### Added
+- **VPSGUI Terminal** (`apps/terminal`): a small SSH terminal for Windows, macOS, Linux, Android and
+  iOS. The SSH core is Rust (russh on Tauri 2); the window is an xterm.js terminal with one side panel
+  for Hosts, Snippets, History and Themes, and a key row (Esc, Tab, Ctrl, arrows) on phones. A new
+  server's SHA-256 fingerprint is shown for you to trust, and a server whose key changes is refused
+  outright. No password is ever stored: passwords and passphrases are asked for at connect time, and a
+  private key is remembered by path, never copied. Output is flow-controlled (the core stops reading
+  at 256 KiB undrawn), scrollback is bounded and smaller on low-memory devices, and animation is
+  transform and opacity only, switched off for reduced motion and on small devices. Tested end to end:
+  an in-process SSH server for host-key trust, sign-in, input, resize and flow control, plus one run
+  against a real OpenSSH 10.2 server. CI tests every change and, on a `terminal-v*` tag, builds the
+  desktop installers (draft release) and a debug Android APK. Android release signing and iOS need the
+  publisher's credentials and are not in CI.
 - **`vpsgui create <username> [password]`** makes a dashboard account in one command (Node CLI 1.3.0,
   Python CLI 1.3.0, agent 1.8.0). Leave the password off and it asks twice with echo off; a password
   on the command line works but stays in shell history, so the command says so. The first account on a

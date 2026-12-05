@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="dark light" />
+    <title>VPSGUI Terminal</title>
+  </head>
+  <body>
+    <div id="app">
+      <main id="stage">
+        <div id="tabs" hidden></div>
+        <div id="term"></div>
+        <div id="empty">
+          <p class="prompt"><span class="who">you@vpsgui</span><span class="sep">:</span><span class="dir">~</span><span class="dollar">$</span> <span class="typed" id="hint"></span><span class="caret"></span></p>
+        </div>
+        <div id="keybar" hidden></div>
+        <div id="sweep" aria-hidden="true"></div>
+      </main>
+      <aside id="panel" aria-label="Hosts, snippets, history and themes"></aside>
+      <button id="toggle" type="button" aria-label="Show or hide the panel"></button>
+    </div>
+    <div id="modal" hidden></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

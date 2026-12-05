@@ -129,6 +129,7 @@ The installer prints an agent token on completion. Paste it into the web UI unde
 VPSGUI/
 ├── apps/
 │   ├── web/             # React 18 + Vite + TypeScript Web Workspace
+│   ├── terminal/        # VPSGUI Terminal: an SSH terminal for desktop and phones (Rust + Tauri)
 │   └── docs/            # Technical Documentation Portal
 ├── packages/
 │   ├── ui/              # Reusable Atomic UI Component Library
@@ -237,6 +238,15 @@ another). It needs the agent token, which a signed-in `vpsgui` already has.
 Several hosts are several profiles; `--profile` works on every command. In CI, set
 `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence over any
 saved profile, so nothing touches the disk.
+
+## Terminal app
+
+[`apps/terminal`](apps/terminal) is **VPSGUI Terminal**, a small SSH terminal for your servers on
+Windows, macOS, Linux, Android and iOS. The SSH core is Rust ([russh](https://github.com/Eugeny/russh)
+on [Tauri 2](https://tauri.app)); the window is a thin [xterm.js](https://xtermjs.org) terminal with
+one side panel for hosts, snippets, history and themes. It checks server fingerprints with you, never
+stores a password, and keeps memory bounded for small devices. See its
+[README](apps/terminal/README.md) to run or build it.
 
 ---
 

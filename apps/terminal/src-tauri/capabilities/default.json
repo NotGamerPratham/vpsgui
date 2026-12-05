@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the window may do: use the app's own commands and listen for its events. Nothing else: no file system, shell or network plugin.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

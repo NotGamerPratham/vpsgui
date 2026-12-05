@@ -4,22 +4,46 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3001
     },
     {
       "name": "website-preview",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "preview", "--prefix", "website"],
+      "runtimeArgs": [
+        "run",
+        "preview",
+        "--prefix",
+        "website"
+      ],
       "port": 4173,
       "autoPort": true
     },
     {
       "name": "website",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "website"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "website"
+      ],
       "port": 3007,
       "autoPort": true
+    },
+    {
+      "name": "terminal-app",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "apps/terminal",
+        "dev"
+      ],
+      "port": 5173
     }
   ]
 }
