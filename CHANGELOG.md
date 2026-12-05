@@ -21,6 +21,20 @@ Components carry their own version numbers today:
 ## [Unreleased]
 
 ### Added
+- **Installer TUI and a one-line command** (issue 3). `curl -fsSLo vpsgui-install.sh
+  https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh` downloads the installer and, from a
+  terminal with no options, opens a colourful text interface under an ASCII VPSGUI logo and the NGP
+  Cloud sponsor banner (the sponsor's mark drawn in half-block pixels, with the disclosure that NGP
+  Cloud is run by VPSGUI's author, and two plain lines where the terminal cannot show it). Move with
+  the arrow keys or j/k, choose with Enter or a number, quit with q: install or upgrade to the latest
+  release, install a specific version, remove (keeping the token and accounts), or remove and delete
+  them (typed `purge` to confirm). It shows the distribution and what is installed, and asks before
+  acting. Any option, `-y`, or no terminal skips the menu and behaves as before, so scripts and CI
+  are unaffected. The script is saved to disk rather than piped into `sudo sh`, so it can be read,
+  which keeps the project's rule against running an unread remote script as root.
+- **The installer is served at `https://vpsgui.dev/install.sh`.** `scripts/install.sh` stays the only
+  copy anyone edits; the website build copies it into the site (and the deploy fails unless the two
+  are byte-identical), so the link can never serve a stale installer.
 - **Catalog: Download to server.** Each container image in the catalog now has a button that makes
   the agent run `docker pull` on the host, in place of copying a command into a terminal. The agent
   accepts only images that are in its own catalog (anything else gets a 403), refuses a second download
@@ -56,6 +70,20 @@ Components carry their own version numbers today:
   tooling) and needs major-version bumps, so it is left for a separate change.
 
 ### Fixed
+- **Installer hardening** (`scripts/install.sh`):
+  - The whole script is one function called on its last line, so piping a download that drops
+    halfway runs nothing instead of a truncated installer as root.
+  - `--version` and the menu's version prompt accept only a release number; a slash, space or `%` can
+    no longer change the download URL.
+  - `--uninstall`, and the menu's Remove, refuse to touch a `.deb` or `.rpm` install and name the
+    `apt` or `dnf` command instead; deleting a package's files behind its back left the package
+    database claiming vpsgui was installed.
+  - An arrow key whose bytes arrive apart over a slow SSH link is no longer read as Esc, and Esc no
+    longer quits (q does); a terminal under 14 rows gets numbered prompts, because the redraw would
+    scroll.
+  - A host set up from source (`run.sh`) is reported as installed "from source", not "not installed".
+  - With no release published, the message says so and points at the source install, instead of
+    "could not work out the latest release". `--help` also works when the script is piped.
 - A request body that was valid JSON but not an object (`null`, an array, a number) used to throw on
   the first field read and came back as a 500. It is now a 400.
 - A malformed percent-escape in a cookie (`%`) made `decodeURIComponent` throw, failing every request

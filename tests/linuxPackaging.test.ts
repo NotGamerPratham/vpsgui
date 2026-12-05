@@ -230,6 +230,60 @@ describe('portable installer', () => {
     expect(DOC).not.toMatch(/curl[^\n]*\|\s*(sudo\s+)?(ba)?sh/);
   });
 
+  it('offers a one-line command that keeps the script on disk to read', () => {
+    const ONE_LINE = /curl -fsSLo vpsgui-install\.sh \S+\/install\.sh && sudo sh vpsgui-install\.sh/;
+    expect(DOC).toMatch(ONE_LINE);
+    expect(INSTALL_SH).toMatch(ONE_LINE);
+  });
+
+  it('opens a menu only for a person at a terminal who gave no options', () => {
+    // A pipe, CI job or script has no terminal on stdin; it must never block on a question.
+    expect(INSTALL_SH).toMatch(/\[ "\$\{GIVEN\}" -eq 0 \] && \[ -t 0 \] && \[ -t 1 \]/);
+    expect(INSTALL_SH).toContain('GIVEN=$#');
+    // -y is accepted, and counts as an option, so it skips the menu.
+    expect(INSTALL_SH).toMatch(/-y\|--yes\)/);
+  });
+
+  it('is a keyboard-driven TUI that always hands the terminal back', () => {
+    // Arrow keys (and j/k), Enter, digits and q, read one key at a time.
+    expect(INSTALL_SH).toContain('tui_select');
+    expect(INSTALL_SH).toMatch(/stty -icanon -echo/);
+    expect(INSTALL_SH).toMatch(/"\[A"\|"OA"\) KEY=up/);
+    expect(INSTALL_SH).toMatch(/"\[B"\|"OB"\) KEY=down/);
+    // Echo and the cursor come back on every exit path, including Ctrl-C.
+    expect(INSTALL_SH).toMatch(/trap 'tty_restore' EXIT/);
+    expect(INSTALL_SH).toMatch(/trap 'tty_restore; printf "\\n"; exit 130' INT TERM/);
+    // A terminal that cannot do this still gets the same screens as numbered prompts.
+    expect(INSTALL_SH).toMatch(/TERM:-dumb\}" != dumb/);
+    expect(INSTALL_SH).toMatch(/-ge 64/);
+  });
+
+  it('draws a colourful logo and honours NO_COLOR', () => {
+    // Six letters, each its own colour, blue to magenta; plain 8-colour fallback; none for NO_COLOR/dumb.
+    expect(INSTALL_SH).toContain('logo() {');
+    for (const c of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6']) expect(INSTALL_SH).toContain(`${c}="$(esc`);
+    expect(INSTALL_SH).toMatch(/\*256color\*\|\*truecolor\*\|\*24bit\*/);
+    expect(INSTALL_SH).toMatch(/-n "\$\{NO_COLOR:-\}" \] \|\| \[ "\$\{TERM:-dumb\}" = dumb \]/);
+  });
+
+  it('shows the NGP Cloud sponsor banner with the disclosure, with a plain fallback', () => {
+    // The logo as half-block pixels (UTF-8, 256 colours, tall enough terminals) ...
+    const art = /sponsor_art\(\) \{ cat <<'ART'\n([\s\S]*?)\nART/.exec(INSTALL_SH)?.[1] ?? '';
+    expect(art.split('\n')).toHaveLength(12);
+    expect(art).toContain('\\0033[38;5;');
+    expect(INSTALL_SH).toMatch(/\[ "\$\{ROWS:-0\}" -ge 36 \]/);
+    // ... and two plain lines everywhere else. NGP Cloud is run by the author: both say so.
+    expect(INSTALL_SH.match(/NGP Cloud is run by/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(INSTALL_SH).toContain('ngpcloud.in');
+    expect(INSTALL_SH).toMatch(/^\s+sponsor$/m);
+  });
+
+  it('asks before it acts and makes deleting data a typed confirmation', () => {
+    expect(INSTALL_SH).toContain('"Continue|go ahead" "Cancel|change nothing"');
+    expect(INSTALL_SH).toMatch(/Type purge to continue/);
+    expect(INSTALL_SH).toMatch(/\[ "\$\{REPLY\}" = purge \] \|\| die/);
+  });
+
   it('deletes the token only on --purge, and never the backups', () => {
     expect(INSTALL_SH).toMatch(/PURGE.* = 1 \]; then\s+rm -rf \/opt\/vpsgui/);
     const commands = INSTALL_SH.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');

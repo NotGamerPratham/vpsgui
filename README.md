@@ -76,6 +76,13 @@ RHEL/Rocky/Alma/Fedora, and a portable installer for other systemd distributions
 arm64 and 32-bit ARM). See [Linux installation](docs/LINUX_INSTALLATION.md) for the commands, what was
 tested, and what is not covered.
 
+**One line for any systemd distribution** (it saves the installer to disk, so you can read it, then opens
+a menu: install, upgrade, a specific version, or remove):
+
+```bash
+curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh
+```
+
 To build from source instead, requires **Node.js 18+**. Clone, then run the deploy script as root - it installs dependencies,
 builds the frontend, publishes it to `/var/www/vpsgui/dist`, installs the agent as a systemd
 service, and configures nginx:
