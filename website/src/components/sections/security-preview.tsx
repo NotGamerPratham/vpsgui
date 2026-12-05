@@ -16,7 +16,7 @@ export function SecurityPreview() {
             The agent token is a <span className="accent-word">root password</span>.
           </>
         }
-        lede="Not a metaphor. The agent runs shell commands, installs packages and writes files, so anyone holding that token owns the machine. There is no user database and no RBAC - network reach plus the token is the whole access model."
+        lede="Not a metaphor. The agent runs shell commands, installs packages and writes files, so anyone holding that token owns the machine. Dashboard accounts are a real sign-in, but every account is as powerful as the token and roles are not enforced - the token, your accounts and network reach are the whole access model."
       />
 
       <Reveal className="mt-10">
@@ -25,8 +25,8 @@ export function SecurityPreview() {
             Read this first
           </span>
           Before you expose it: serve the console over HTTPS, keep the agent bound to loopback, and
-          put a VPN, firewall allowlist or authenticating proxy in front of it. The sign-in screen
-          is a local profile gate, not authentication.
+          put a VPN, firewall allowlist or authenticating proxy in front of it. Sign-in is real, but
+          each account is as powerful as the token.
         </p>
       </Reveal>
 

@@ -21,6 +21,13 @@ Components carry their own version numbers today:
 ## [Unreleased]
 
 ### Added
+- **Documentation brought up to date across every surface.** The wiki has a new Terminal App page (in the
+  sidebar and on the home page) and updated Security Model, FAQ, Architecture, Development and
+  Troubleshooting pages. The website gains an Installer tab in the install section, a "VPSGUI Terminal"
+  docs section, new FAQ entries, and three feature cards (the grid is now 12, which stays whole at two and
+  three columns). The README gains an overview, an install-method table, a full command table, an
+  expanded terminal-app section and a "Project status" section that says what has and has not been run.
+  `llms.txt` is updated to match.
 - **VPSGUI Terminal** (`apps/terminal`): a small SSH terminal for Windows, macOS, Linux, Android and
   iOS. The SSH core is Rust (russh on Tauri 2); the window is an xterm.js terminal with one side panel
   for Hosts, Snippets, History and Themes, and a key row (Esc, Tab, Ctrl, arrows) on phones. A new
@@ -36,8 +43,8 @@ Components carry their own version numbers today:
 - **`vpsgui create <username> [password]`** makes a dashboard account in one command (Node CLI 1.3.0,
   Python CLI 1.3.0, agent 1.8.0). Leave the password off and it asks twice with echo off; a password
   on the command line works but stays in shell history, so the command says so. The first account on a
-  host becomes its owner, later ones default to admin, and `--role` picks owner, admin, devops,
-  developer or viewer. It warns before sending a password over plain HTTP to another machine. Behind it
+  host becomes its owner, later ones default to admin, and `--role` sets a label (owner, admin, devops,
+  developer or viewer; the agent does not enforce roles, so every account has full access). It warns before sending a password over plain HTTP to another machine. Behind it
   is `POST /api/v1/auth/accounts`, which needs the agent token (a dashboard session is refused), works
   any time rather than only on first run, opens no session, and answers 201, 409 for a taken name, 400
   with the reason, or 401. Both SDKs gain `accounts.create(...)`. `AGENT_USERS_DB` moves the account
@@ -91,6 +98,13 @@ Components carry their own version numbers today:
   tooling) and needs major-version bumps, so it is left for a separate change.
 
 ### Fixed
+- **The documentation no longer says VPSGUI has no real sign-in.** The README, `docs/SECURITY.md` and
+  six places on the website (FAQ, limits, security page, security section, docs, security data) still
+  described the login page as "a local profile gate" with "no user database", months after real accounts
+  shipped, and the README contradicted itself within one screen. They now describe what exists:
+  scrypt-hashed accounts and an HttpOnly session. They also now say plainly what does not: **roles are
+  labels the agent never checks, so every account can do what the agent token can.** A new test fails if
+  those stale phrases return, and checks that every wiki link resolves.
 - Two overlapping first-account requests could both succeed, and any two overlapping writes to the
   account store could drop one: each read the file, waited on hashing and disk, then wrote its own
   copy back. Writes to the store now go one at a time.

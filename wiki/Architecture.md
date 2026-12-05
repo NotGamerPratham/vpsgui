@@ -76,6 +76,7 @@ src/              the console
 tests/            Vitest, including integration tests that boot the real agent
 sdk/node/         the `vpsgui` npm package: CLI and Node/TypeScript SDK
 sdk/python/       the `vpsgui` PyPI package: CLI and Python SDK
+apps/terminal/    VPSGUI Terminal: the SSH terminal app (Rust core on Tauri 2, xterm.js window)
 website/          the public site (separate app, own dependencies)
 packaging/        deb, rpm and shared setup script
 scripts/          package builders, repository builders, smoke tests, install.sh

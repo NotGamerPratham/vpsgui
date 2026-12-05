@@ -103,6 +103,24 @@ the host: /proc, systemd, docker.sock, the filesystem`,
         kind: 'p',
         text: 'Re-running the script on an existing install is safe. It preserves the token and file roots already in `agent.env` rather than regenerating them, and it rolls the nginx config back if `nginx -t` fails.',
       },
+      {
+        kind: 'p',
+        text: 'On any systemd Linux with glibc 2.28 or newer there is also a portable installer. One line saves it to disk (so you can read it) and runs it. From a terminal it opens a keyboard-driven menu: install or upgrade to the latest release, install a specific version, remove and keep your data, or remove everything.',
+      },
+      {
+        kind: 'code',
+        language: 'bash',
+        code: 'curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh',
+      },
+      {
+        kind: 'p',
+        text: 'It checks systemd, glibc and the CPU, installs nginx, openssl and curl if they are missing, downloads the matching release, verifies its SHA-256, and runs the same configuration step the `.rpm` uses. Any option (`--version`, `-y`, `--uninstall`) or running without a terminal skips the menu, so scripts and CI behave as before.',
+      },
+      {
+        kind: 'note',
+        tone: 'info',
+        text: 'The installer downloads a GitHub Release, so it needs one to exist. It refuses to touch an install that apt or dnf owns, and it is saved rather than piped into `sudo sh` on purpose: a pipe would run whatever the URL returns at that moment, unread.',
+      },
     ],
   },
   {
@@ -126,7 +144,7 @@ the host: /proc, systemd, docker.sock, the filesystem`,
       {
         kind: 'note',
         tone: 'warn',
-        text: 'The sign-in screen is a local profile gate, not authentication. VPSGUI ships no user database, no roles and no permissions - the token plus network reachability is the entire access model.',
+        text: 'The sign-in screen is real authentication: accounts live in `users.db` (scrypt-hashed, mode `0600`) and sign in with an HttpOnly session cookie. It decides who may open the console; it does not limit what a signed-in account can do. Roles (`owner`, `admin`, `devops`, `developer`, `viewer`) are labels the agent does not enforce, so every account can use the shell and the file manager. Treat each one like a root login. The token, your accounts and network reachability together are the access model.',
       },
       {
         kind: 'p',
@@ -353,9 +371,25 @@ saved    /home/you/.vpsgui/config.json (mode 0600)`,
           ['`vpsgui ps`', 'Docker containers.'],
           ['`vpsgui ls [path]`', 'List a directory on the host.'],
           ['`vpsgui exec <command>`', "Run a shell command. Exits non-zero when the command does."],
+          ['`vpsgui create <username> [password]`', 'Create a dashboard account. Asks for the password when you leave it off. `--role` sets a label.'],
           ['`vpsgui profiles`', 'List saved hosts.'],
           ['`vpsgui use <profile>`', 'Switch the default host.'],
         ],
+      },
+      {
+        kind: 'p',
+        text: '`vpsgui create` adds a dashboard account in one command. Leave the password off and it asks twice with echo off. A password on the command line works, but it stays in your shell history, so the command says so. The first account on a host becomes its owner; later ones default to `admin`.',
+      },
+      {
+        kind: 'code',
+        language: 'bash',
+        code: `vpsgui create alice                      # asks for the password
+echo 'a long password' | vpsgui create bob   # for scripts`,
+      },
+      {
+        kind: 'note',
+        tone: 'warn',
+        text: 'Roles are labels. The agent does not check a role before acting, so every account can use the shell and the file manager, the same as the agent token. Passwords need 12 or more characters, and the command warns before sending one over plain HTTP to another machine.',
       },
       {
         kind: 'p',
@@ -427,6 +461,51 @@ with VpsguiClient(
         kind: 'note',
         tone: 'info',
         text: 'Fields the agent cannot determine come back `null` rather than guessed - `smartHealth` without `smartctl`, database `size` without credentials, `city` for an address ipinfo reports nothing for. Check before formatting.',
+      },
+    ],
+  },
+  {
+    id: 'terminal-app',
+    title: 'VPSGUI Terminal',
+    group: 'Apps',
+    blocks: [
+      {
+        kind: 'p',
+        text: 'VPSGUI Terminal is a separate app: an SSH terminal for your servers on Windows, macOS, Linux, Android and iOS. It is a real SSH client, unlike the console\'s terminal, which runs commands through the agent over HTTP. It lives in `apps/terminal`.',
+      },
+      {
+        kind: 'p',
+        text: 'The SSH connection, host-key checking and storage are written in Rust (russh on Tauri 2). The window is a thin xterm.js terminal with one side panel: **Hosts**, **Snippets**, **History** and **Themes**. Click a snippet to type its command into the prompt; the play button also presses Enter. On a phone the panel becomes a bottom sheet and a key row (Esc, Tab, Ctrl, arrows) sits above the keyboard.',
+      },
+      {
+        kind: 'list',
+        items: [
+          'The first time you connect to a server you see its SHA-256 fingerprint and must trust it. A server whose key changes is refused, with the old and new fingerprints shown.',
+          'No password is ever stored. Passwords and key passphrases are asked for when you connect; a private key is remembered by its path, never copied.',
+          'Output is flow-controlled, scrollback is bounded (smaller on low-memory devices), and animation is limited to transform and opacity, off for reduced motion.',
+        ],
+      },
+      {
+        kind: 'table',
+        head: ['Platform', 'How', 'State'],
+        rows: [
+          ['Windows', '`bun run tauri build`', 'Built and run on Windows 11.'],
+          ['macOS, Linux', 'CI on a `terminal-v*` tag', 'Configured; the workflow has not run yet.'],
+          ['Android', '`bun run tauri android build`', 'Configured; not yet built or run on a device.'],
+          ['iOS', '`bun run tauri ios build` on a Mac', 'Not built. Needs an Apple Developer account.'],
+        ],
+      },
+      {
+        kind: 'code',
+        language: 'bash',
+        code: `cd apps/terminal
+bun install
+bun run tauri dev`,
+      },
+      {
+        kind: 'note',
+        tone: 'info',
+        text: 'Tested against an in-process SSH server and once against a real OpenSSH 10.2 server. Measured on Windows 11 it uses about 5 MB for the Rust core and about 225 MB for the whole app including the system web view. It has not been measured on a 1 GB phone.',
       },
     ],
   },

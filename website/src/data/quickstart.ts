@@ -1,6 +1,6 @@
 import type { QuickstartStep } from '@/types';
 
-import { agentInstallCommand, installCommand } from './site';
+import { agentInstallCommand, installCommand, installerCommand } from './site';
 
 export const quickstartSteps: QuickstartStep[] = [
   {
@@ -59,6 +59,13 @@ export const installTargets: InstallTarget[] = [
     supported: true,
     commands: [installCommand],
     note: 'The supported path. Installs Node 20 from nodesource if missing, builds the console into /var/www/vpsgui, supervises the agent with pm2 and writes the nginx vhost.',
+  },
+  {
+    id: 'installer',
+    label: 'Installer',
+    supported: true,
+    commands: [installerCommand],
+    note: 'Works on any systemd Linux with glibc 2.28 or newer. It saves the script (so you can read it), opens a menu to install, upgrade, pick a version or remove, and verifies the download against SHA256SUMS. It needs a published release, and it will not touch an install that apt or dnf owns.',
   },
   {
     id: 'other-linux',

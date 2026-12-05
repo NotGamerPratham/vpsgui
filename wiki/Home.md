@@ -18,6 +18,7 @@ services, firewall rules, an encrypted secret store and backups, all behind a to
 | Change a setting (file roots, shell access, upload size) | [Configuration](Configuration) |
 | Create or recover a login | [Authentication](Authentication) |
 | Script it from a terminal, Node or Python | [CLI and SDKs](CLI-and-SDKs) |
+| SSH into a server from my phone or laptop | [Terminal App](Terminal-App) |
 | Call the agent directly | [API Reference](API-Reference) |
 | See how the pieces fit | [Architecture](Architecture) |
 | Upgrade or move an install | [Deployment and Upgrades](Deployment-and-Upgrades) |
@@ -32,6 +33,8 @@ services, firewall rules, an encrypted secret store and backups, all behind a to
   run by systemd as `vpsgui-agent`.
 - **Install on any systemd Linux with glibc 2.28+:** `apt install vpsgui`, `dnf install vpsgui`, or
   the portable installer. All of them bundle Node.js 22, so the host's own Node does not matter.
+- **Terminal app:** [VPSGUI Terminal](Terminal-App) is a separate SSH terminal for Windows, macOS, Linux,
+  Android and iOS, with a Rust core. It verifies server fingerprints with you and stores no passwords.
 - **Honest by design:** when the agent is unreachable the console shows the error and an empty state,
   never invented data about your server.
 

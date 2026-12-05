@@ -22,6 +22,25 @@ Developed by **[NotGamerPratham](https://notgamerpratham.com)**.
 
 Repository: **[https://github.com/NotGamerPratham/vpsgui](https://github.com/NotGamerPratham/vpsgui)**
 
+## What you get
+
+| | What it is | Start here |
+|---|---|---|
+| **Console and agent** | A web console served by nginx, and one small Node.js agent per server. The agent reads real telemetry from `/proc` and drives files, Docker, systemd, the firewall, an encrypted secret store and backups. | [Setup](#setup) |
+| **Installer** | One line that downloads the installer and opens a keyboard-driven menu: install, upgrade, pick a version, remove. Also native `.deb` and `.rpm` packages. | [Setup](#setup) |
+| **`vpsgui` command and SDKs** | The same command from npm and from PyPI: `status`, `health`, `ps`, `ls`, `exec`, and `create` for dashboard accounts. Node and Python SDKs behind it. | [Command line](#command-line) |
+| **VPSGUI Terminal** | An SSH terminal app for Windows, macOS, Linux, Android and iOS. Rust core, black terminal, one side panel for hosts, snippets, history and themes. | [Terminal app](#terminal-app) |
+
+**Contents:**
+[Security](#dashboard-sign-in) ·
+[Setup](#setup) ·
+[Features](#features) ·
+[Command line](#command-line) ·
+[Terminal app](#terminal-app) ·
+[SDK packages](#sdk-packages) ·
+[Documentation](#technical-documentation) ·
+[Project status](#project-status)
+
 ---
 
 ## ⚠️ Before you deploy
@@ -34,14 +53,15 @@ root password.** Anyone who can reach the agent with that token owns the machine
   network path can capture it.
 - Keep the agent on **loopback** (the default) behind the bundled nginx reverse proxy. Do not expose
   port 46509 to the internet.
-- Put the UI behind a **VPN, firewall, or authenticating proxy**. The sign-in page is a local profile
-  gate, not authentication - VPSGUI ships no user database, roles, or permissions.
+- Put the UI behind a **VPN, firewall, or authenticating proxy** as well. Sign-in is real (see
+  [Dashboard sign-in](#dashboard-sign-in)), but every dashboard account can do what the agent token can:
+  roles are labels, not enforced permissions.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the full model and the hardening knobs.
 
 ### Dashboard sign-in
 
-The sign-in screen is now real authentication, not a local profile gate.
+The sign-in screen is real authentication. It decides who may open the console; it does not limit what a signed-in account can do (see the note on roles below).
 
 - Accounts live in `/opt/vpsgui/agent/users.db` - a `0600` JSON file. Passwords
   are hashed with **scrypt** (N=16384, r=8, per-user random salt) and compared in
@@ -67,9 +87,23 @@ curl -X POST http://127.0.0.1:46509/api/v1/auth/bootstrap   -H "Authorization: B
 The agent token keeps working alongside this for the SDKs and scripts, and it
 remains root-equivalent - dashboard accounts do not replace it or reduce it.
 
+**Roles are labels.** An account can be marked `owner`, `admin`, `devops`, `developer` or `viewer`, and the
+console shows it, but the agent does not check a role before acting. Every signed-in account can use the shell
+and the file manager, the same as the token, so treat each account as a root login. Add more with
+`vpsgui create <username>` (see [Command line](#command-line)).
+
 ---
 
 ## Setup
+
+Pick the method that fits the machine:
+
+| Method | Command | Needs | Use it when |
+|---|---|---|---|
+| **Installer** | `curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh` | systemd, glibc 2.28+, a published release | Any systemd Linux; you want a menu and a checksum-verified download. |
+| **`.deb` / `.rpm`** | `apt install vpsgui` / `dnf install vpsgui` | The repository published (see [status](#project-status)), or the release asset | Debian-family or RHEL-family hosts, managed by the package manager. |
+| **From source** | `git clone ... && sudo ./run.sh` | Node.js 18+, Debian-family | You are developing, or want the newest commit. |
+| **Agent only** | `agent/install.sh` | root | An extra host managed from a console you already run. |
 
 **Prebuilt packages** need no Node.js, git or build step: a `.deb` for Debian/Ubuntu, an `.rpm` for
 RHEL/Rocky/Alma/Fedora, and a portable installer for other systemd distributions (glibc 2.28+; x86-64,
@@ -232,21 +266,82 @@ vpsgui create alice
 
 It asks for the password twice with echo off. `vpsgui create alice <password>` also works for a quick
 one, but a password typed on the command line stays in your shell history, so the command says so.
-The first account on a host becomes its owner and later ones default to `admin` (`--role` picks
-another). It needs the agent token, which a signed-in `vpsgui` already has.
+The first account on a host becomes its owner and later ones default to `admin` (`--role` sets a
+different label). Roles are labels the agent does not enforce, so every account has full access. It
+needs the agent token, which a signed-in `vpsgui` already has.
 
 Several hosts are several profiles; `--profile` works on every command. In CI, set
 `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence over any
 saved profile, so nothing touches the disk.
 
+### All commands
+
+| Command | What it does |
+|---|---|
+| `vpsgui login [url]` | Save credentials for a host, after checking they work. |
+| `vpsgui whoami` | Show the active profile and confirm the agent accepts it. |
+| `vpsgui logout` | Forget this machine's copy of the token. |
+| `vpsgui profiles`, `vpsgui use <profile>` | List saved hosts; switch the default one. |
+| `vpsgui status` | CPU, memory, disk, and any failing checks. |
+| `vpsgui health` | Every health check. Exits non-zero on a red one, so it works as a cron job or CI gate. |
+| `vpsgui ps` | Docker containers. |
+| `vpsgui ls [path]` | List a directory on the host. |
+| `vpsgui exec <command>` | Run a shell command on the host. Exits non-zero when the command does. |
+| `vpsgui create <username> [password]` | Create a dashboard account. `--role` sets a label (not enforced). |
+
+Every command takes `--profile <name>`. Output is plain text when piped, colour only on a terminal, and
+`NO_COLOR` is respected.
+
 ## Terminal app
 
-[`apps/terminal`](apps/terminal) is **VPSGUI Terminal**, a small SSH terminal for your servers on
-Windows, macOS, Linux, Android and iOS. The SSH core is Rust ([russh](https://github.com/Eugeny/russh)
-on [Tauri 2](https://tauri.app)); the window is a thin [xterm.js](https://xtermjs.org) terminal with
-one side panel for hosts, snippets, history and themes. It checks server fingerprints with you, never
-stores a password, and keeps memory bounded for small devices. See its
-[README](apps/terminal/README.md) to run or build it.
+[`apps/terminal`](apps/terminal) is **VPSGUI Terminal**: an SSH terminal for your servers on Windows,
+macOS, Linux, Android and iOS, from one codebase. It is a different thing from the console's terminal,
+which runs commands through the agent over HTTP; this one is a real SSH client.
+
+The SSH connection, host-key checking and storage are Rust ([russh](https://github.com/Eugeny/russh) on
+[Tauri 2](https://tauri.app)). The window is a thin [xterm.js](https://xtermjs.org) terminal with one side
+panel: **Hosts**, **Snippets** (click to type a saved command, the play button also presses Enter),
+**History** and **Themes**. On a phone the panel is a bottom sheet and a key row (Esc, Tab, Ctrl, arrows,
+`| / - ~ $`) sits above the keyboard.
+
+| Platform | Get it | State |
+|---|---|---|
+| Windows | `bun run tauri build`, or CI on a `terminal-v*` tag | Built and run (Windows 11): 4.7 MB executable. |
+| macOS, Linux | CI on a `terminal-v*` tag, or build locally | Configured in CI; the workflow has not run yet. |
+| Android | `bun run tauri android build`, or the CI debug APK | Configured; not yet built or run on a device. |
+| iOS | `bun run tauri ios build` on a Mac with an Apple Developer account | Not built. Needs the publisher's credentials. |
+
+**Security**
+
+- You verify the server. The first time you connect you see its SHA-256 fingerprint and must trust it.
+  A server whose key **changes** is refused outright with the old and new fingerprints shown.
+- No password is ever stored; passwords and passphrases are asked for when you connect. A private key is
+  remembered by its path and never copied; a pasted key lasts for one connection.
+- The window's permission set is `core:default` only (its own commands and events), with a strict
+  content-security policy.
+
+**Built to be light**
+
+- Output is flow-controlled: the core stops reading from the server while 256 KiB is waiting to be drawn,
+  so `cat` on a huge file cannot fill a small device's memory. Output is binary end to end and drawn once
+  per frame.
+- Scrollback is bounded (5,000 lines; 1,000 on a device with 2 GB of RAM or less). The GPU renderer is
+  loaded only where it is affordable.
+- Animation is transform and opacity only, and switches off for reduced motion and on small devices.
+- Measured on Windows 11, idle with a session open: about 5 MB for the Rust core and about 225 MB for the
+  whole app, nearly all of it the system web view. It has not yet been measured on a 1 GB phone.
+
+**Develop** (Rust, Bun and your platform's [Tauri prerequisites](https://tauri.app/start/prerequisites/)):
+
+```bash
+cd apps/terminal
+bun install
+bun run tauri dev          # the app, with hot reload
+bun run test               # interface tests
+(cd src-tauri && cargo test)   # storage and SSH tests (an in-process SSH server)
+```
+
+More in [`apps/terminal/README.md`](apps/terminal/README.md).
 
 ---
 
@@ -307,6 +402,28 @@ telemetry = client.system.telemetry()
 - [REST API Reference](docs/API_REFERENCE.md)
 - [Developer Guide](docs/DEVELOPMENT.md)
 - [Security Model](docs/SECURITY.md)
+- [Terminal app](apps/terminal/README.md)
+- [Changelog](CHANGELOG.md)
+- [Wiki](https://github.com/NotGamerPratham/vpsgui/wiki) (installation, configuration, authentication, CLI and SDKs, API, troubleshooting)
+- [Website](https://vpsgui.dev)
+
+---
+
+## Project status
+
+What has and has not been run, so nothing here is read as more than it is:
+
+- **Console and agent.** The repository's test suite (464 tests, including an agent started as a real
+  process) passes locally, and CI runs it on every change.
+- **Packages and installer.** Smoke-tested on Ubuntu 22.04 and 26.04 and Rocky Linux 8.10 and 9.8 (see
+  [Linux installation](docs/LINUX_INSTALLATION.md)). No tagged release exists yet, and the installer
+  downloads a release, so installing with it needs one. The signed apt and dnf repositories are not
+  published until a signing key is configured. The package smoke test is currently failing on GitHub's
+  runners (nginx does not answer on port 80 there); it has not been root-caused.
+- **`vpsgui create`.** Both CLIs were run against a real agent and the new account signed in. Account roles
+  are labels the agent does not enforce.
+- **Terminal app.** Tested against an in-process SSH server and once against a real OpenSSH 10.2 server on
+  Windows. Not yet run on Android or iOS, and its CI workflow has not run yet.
 
 ---
 

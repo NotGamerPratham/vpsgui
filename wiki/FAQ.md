@@ -17,6 +17,11 @@ invented readings about your server.
 The CLI and SDKs support several named profiles, one per host (`--profile <name>` on every
 command). Each agent reports on the host it runs on.
 
+**Is there an app for SSH from my phone or laptop?**
+Yes: [[VPSGUI Terminal|Terminal-App]], for Windows, macOS, Linux, Android and iOS. It is a real SSH
+client with a Rust core, so it works with any server that runs `sshd`. It has been run on Windows
+against OpenSSH; it has not yet been run on a phone.
+
 ## Installing
 
 **Which install method should I use?**
@@ -46,14 +51,25 @@ dependency check but has not been run. The current table is on [[Linux Packaging
 The repository ships a `Dockerfile` and a `docker-compose.yml`. The agent reports on the machine it
 runs on (its `/proc`, systemd and Docker socket), so run it on the host you want to manage.
 
+**Is it safe to pipe the installer into `sudo`?**
+The documented command saves it to a file first, so you can read it:
+`curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh`. Piping it
+straight into `sudo` would run whatever the URL returns at that moment, unread. The script runs nothing
+until it has fully arrived, and it verifies the release tarball against `SHA256SUMS` (which proves the
+download is intact, not that the release is authentic; use the signed apt or dnf repository for that).
+
 ## Security
 
 **How secure is it?**
 The agent token is equivalent to a root password; dashboard accounts are a sign-in gate on top of it.
 Put it behind HTTPS and a VPN or authenticating proxy. Full model: [[Security Model|Security-Model]].
 
+**How do I add another dashboard user?**
+`vpsgui create <username>` from a machine where you ran `vpsgui login`. It asks for the password twice
+with echo off. See [[Authentication]].
+
 **Does it have roles, MFA or SSO?**
-No. Put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access) or a VPN in front.
+No: roles are labels the agent does not enforce, and there is no MFA or SSO. Put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access) or a VPN in front.
 
 **Can I turn off the web terminal?**
 Yes: `AGENT_ENABLE_SHELL=0`, then restart the agent. See [[Configuration]].

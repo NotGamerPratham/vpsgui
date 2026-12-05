@@ -10,6 +10,7 @@
 - [[Configuration]]
 - [[Authentication]]
 - [[CLI and SDKs|CLI-and-SDKs]]
+- [[Terminal App|Terminal-App]]
 - [[API Reference|API-Reference]]
 
 **Understand it**

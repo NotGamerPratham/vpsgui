@@ -55,9 +55,11 @@ vpsgui create alice
 
 It asks for the password twice with echo off. `vpsgui create alice <password>` also works, but a
 password on the command line stays in shell history, so prefer the prompt. The first account on a
-host becomes its `owner`; later ones default to `admin`, and `--role` picks `owner`, `admin`,
-`devops`, `developer` or `viewer`. Passwords need 12 or more characters. The account can sign in at
-the dashboard straight away; the command opens no session of its own.
+host becomes its `owner`; later ones default to `admin`, and `--role` sets the label (`owner`,
+`admin`, `devops`, `developer` or `viewer`). **Roles are labels, not permissions:** the agent does not
+check a role before acting, so every account can use the shell and the file manager, the same as the
+agent token. Treat each account as a root login. Passwords need 12 or more characters. The account
+can sign in at the dashboard straight away; the command opens no session of its own.
 
 The same thing over HTTP, for scripts (the agent token is required, a signed-in dashboard session is
 refused, and it works at any time, not only on first run):

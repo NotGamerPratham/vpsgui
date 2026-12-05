@@ -94,6 +94,14 @@ Each has a destructive smoke test (`scripts/smoke-*.sh`) that installs it on a r
 
 `website/` is a separate app with its own dependencies. See [[Website]].
 
+## The terminal app
+
+`apps/terminal` has its own dependencies (Bun) and its own Rust crate. From that folder:
+`bun install`, `bun run tauri dev` for the app, `bun run test` for the interface tests, and
+`cargo test` inside `src-tauri` for the storage and SSH tests (an in-process SSH server). An opt-in test
+runs against a real OpenSSH server: set `VPSGUI_TEST_SSH=host:port:user:/path/to/key` and run
+`cargo test -- --ignored`. See [[Terminal App|Terminal-App]].
+
 ## Contributing
 
 Fork, branch, commit, push, open a pull request. Full guide:

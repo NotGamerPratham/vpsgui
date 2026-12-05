@@ -15,6 +15,9 @@ curl -s http://127.0.0.1:46509/api/v1/health  # does it answer, bypassing nginx?
 | apt or dnf refuses the package and names `libc6` or `GLIBC_2.28` | The host is older than glibc 2.28 (Debian 9, Ubuntu 18.04, RHEL 7). Use the from-source install. |
 | `install.sh` says musl | Alpine and other musl distributions cannot run the bundled Node.js. Use from source with a system Node. |
 | `install.sh` says systemd is not running | The agent is installed as a systemd service. In a container or WSL without systemd, enable systemd or run the agent by hand (`npm run agent:start`). |
+| `install.sh` says "no published release found" | It downloads a GitHub Release and none exists yet (or GitHub could not be reached). Pass `--version X.Y.Z` once one is published, or install from source. |
+| The installer menu draws garbage, or is numbered prompts instead of a menu | The menu needs a terminal at least 64 columns by 14 rows and a `TERM` that is not `dumb`; anything smaller gets numbered prompts. Set `NO_COLOR=1` for no colour. |
+| `install.sh --uninstall` says vpsgui is installed as a `.deb` or `.rpm` | Remove it with `apt remove vpsgui` or `dnf remove vpsgui`; the installer will not delete a package's files behind its back. |
 | `install.sh` reports a checksum mismatch | Do not install. Re-download and compare with the release's `SHA256SUMS`. |
 | `install.sh` says vpsgui is already installed as a `.deb` or `.rpm` | Upgrade through the package manager, or remove the package first. |
 | 32-bit ARM install fails on libstdc++ | armhf needs libstdc++ from GCC 9 (Debian 11+, Ubuntu 20.04+). |
@@ -56,6 +59,8 @@ sudo nginx -t                  # is the config valid?
   `/opt/vpsgui/agent/users.db`, start it, and bootstrap a new account. See [[Authentication]].
 - **Token leaked:** change `AGENT_TOKEN` in `/opt/vpsgui/agent/agent.env`, restart the agent, and update
   every CLI/SDK profile and CI secret that used it.
+- **`vpsgui create` says the endpoint does not exist (404):** the agent is older than 1.8.0. Update it (`cd ~/vpsgui && git pull && sudo ./run.sh`, or upgrade the package).
+- **`vpsgui create` says the password must be at least 12 characters:** that is the agent's rule, not the CLI's.
 - **Lost the token:** `sudo grep AGENT_TOKEN /opt/vpsgui/agent/agent.env`.
 
 ## After an upgrade
