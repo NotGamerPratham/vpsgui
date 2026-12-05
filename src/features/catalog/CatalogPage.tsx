@@ -10,7 +10,7 @@ import { dockerService } from '../../services/dockerService';
 import { CatalogItem, CatalogCategory } from '../../types/catalog';
 import type { DockerImageItem } from '../../types/docker';
 import { copyToClipboard } from '../../lib/clipboard';
-import { downloadLabel, isDownloadable, isOnServer, type PullState } from './catalogLogic';
+import { downloadLabel, isDownloadable, isOnServer, portRemaps, runCommandFor, type PullState } from './catalogLogic';
 
 export function CatalogPage() {
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
@@ -51,23 +51,9 @@ export function CatalogPage() {
     if (res.success) void loadImages();
   };
 
-  /**
-   * The command that actually deploys an item.
-   *
-   * Container entries get a `docker run` line built from their documented ports
-   * and env. OS templates, VM appliances and multi-service stacks are not a
-   * single container, so they carry their own `installCommand` - without it
-   * their cards rendered a permanently disabled button.
-   */
-  const commandFor = (item: CatalogItem): string | null => {
-    if (item.installCommand) return item.installCommand;
-    if (!item.image) return null;
-    const ports = (item.defaultPorts || []).map((p) => `-p ${p}:${p}`).join(' ');
-    const env = Object.entries(item.defaultEnv || {})
-      .map(([k, v]) => `-e ${k}=${v}`)
-      .join(' ');
-    return ['docker run -d --name', item.id, ports, env, item.image].filter(Boolean).join(' ');
-  };
+  // The command that deploys an item. Host ports that VPSGUI itself occupies (80, 443) are moved
+  // aside in the generated command: see runCommandFor.
+  const commandFor = runCommandFor;
 
   const copyRunCommand = async (item: CatalogItem) => {
     const cmd = commandFor(item);
@@ -233,6 +219,12 @@ export function CatalogPage() {
                   </Button>
                 )}
               </div>
+
+              {portRemaps(item).length > 0 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Port {portRemaps(item).map((r) => `${r.from} is used by VPSGUI, so the run command maps it to ${r.to}`).join('; ')}.
+                </p>
+              ) : null}
 
               {isOnServer(item.image, localImages) === true && pulls[item.id]?.phase !== 'failed' ? (
                 <p className="flex items-center gap-1.5 text-[11px] text-emerald-400">

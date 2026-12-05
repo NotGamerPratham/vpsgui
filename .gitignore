@@ -75,3 +75,6 @@ __pycache__/
 # Built .deb packages and local apt repo output
 /out/
 /.cache/
+
+# Local promo-video project (HyperFrames renders, caches and captures)
+/videos/

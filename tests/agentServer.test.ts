@@ -8,11 +8,13 @@
  * fail, and probed port 8080 where the agent has never listened.
  */
 
+import { runCommandFor } from '../src/features/catalog/catalogLogic';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import os from 'os';
 import fs from 'fs/promises';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +27,7 @@ const AUTH = { Authorization: `Bearer ${TOKEN}` };
 
 let child: ChildProcess;
 let sandboxRoot: string;
+let backupDir: string;
 
 async function waitForHealth(timeoutMs = 15000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -44,6 +47,9 @@ beforeAll(async () => {
   sandboxRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-agent-test-'));
   await fs.writeFile(path.join(sandboxRoot, 'sample.txt'), 'hello world\n', 'utf-8');
 
+  // Own backup directory, so restore tests never touch (or need write access to) /var/backups.
+  backupDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-agent-backups-'));
+
   child = spawn(process.execPath, [SERVER_PATH], {
     env: {
       ...process.env,
@@ -51,6 +57,7 @@ beforeAll(async () => {
       AGENT_HOST: '127.0.0.1',
       AGENT_TOKEN: TOKEN,
       AGENT_FILE_ROOTS: sandboxRoot,
+      AGENT_BACKUP_DIR: backupDir,
     },
     stdio: 'ignore',
   });
@@ -61,6 +68,7 @@ beforeAll(async () => {
 afterAll(async () => {
   child?.kill();
   if (sandboxRoot) await fs.rm(sandboxRoot, { recursive: true, force: true });
+  if (backupDir) await fs.rm(backupDir, { recursive: true, force: true });
 });
 
 describe('agent: authentication', () => {
@@ -237,6 +245,24 @@ describe('agent: host inventory endpoints', () => {
       expect(item.downloadsCount).toBeNull();
       expect(item.rating).toBeNull();
     }
+  });
+
+  it('generates no run command that collides with the ports VPSGUI itself holds', async () => {
+    // The console's nginx is on 80 and 443 and the agent on 46509. A command that binds one of them
+    // on the host fails with "address already in use" on every VPSGUI server.
+    const items = await (await fetch(`${BASE}/api/v1/catalog`, { headers: AUTH })).json();
+    const taken = new Set([80, 443, 46509]);
+    let checked = 0;
+    for (const item of items) {
+      const cmd = runCommandFor(item);
+      if (!cmd || item.installCommand) continue;
+      for (const m of cmd.matchAll(/-p (\d+):\d+/g)) {
+        checked += 1;
+        expect(taken.has(Number(m[1])), `${item.id}: ${cmd}`).toBe(false);
+      }
+    }
+    // Guards against a pattern that silently matches nothing, which is how this test once passed vacuously.
+    expect(checked).toBeGreaterThan(0);
   });
 
   it('populates every catalog tab the UI renders', async () => {
@@ -1105,6 +1131,115 @@ describe('agent: backup upload', () => {
       // 400 either for the name, or for the platform guard on Windows - both refuse the write.
       expect([400].includes(res.status), `${name} must be refused`).toBe(true);
     }
+  });
+});
+
+describe('agent: request hardening', () => {
+  it('answers a non-object JSON body with 400, not a 500 from a failed property read', async () => {
+    for (const body of ['null', '[]', '5', '"text"']) {
+      const res = await fetch(`${BASE}/api/v1/docker/containers/action`, {
+        method: 'POST',
+        headers: { ...AUTH, 'Content-Type': 'application/json' },
+        body,
+      });
+      expect(res.status, `body ${body}`).toBe(400);
+    }
+  });
+
+  it('survives a malformed percent-escape in a cookie instead of failing the request', async () => {
+    // decodeURIComponent throws on a stray "%"; the cookie header is entirely client-controlled.
+    const withToken = await fetch(`${BASE}/api/v1/system/telemetry`, {
+      headers: { ...AUTH, Cookie: 'vpsgui_session=%E0%A4%A; other=%' },
+    });
+    expect(withToken.status).toBe(200);
+
+    const anonymous = await fetch(`${BASE}/api/v1/system/telemetry`, {
+      headers: { Cookie: 'vpsgui_session=%' },
+    });
+    expect(anonymous.status).toBe(401);
+  });
+});
+
+// A minimal ustar writer: the agent's restore guard needs archives that `tar` itself would never create
+// (a symlink followed by a file inside it), so they are assembled by hand.
+function tarEntry(name: string, opts: { type?: string; content?: string; link?: string } = {}): Buffer {
+  const { type = '0', content = '', link = '' } = opts;
+  const body = Buffer.from(content);
+  const h = Buffer.alloc(512);
+  h.write(name, 0);
+  h.write('0000755\0', 100);
+  h.write('0000000\0', 108);
+  h.write('0000000\0', 116);
+  h.write(body.length.toString(8).padStart(11, '0') + '\0', 124);
+  h.write('00000000000\0', 136);
+  h.write('        ', 148);
+  h.write(type, 156);
+  h.write(link, 157);
+  h.write('ustar\0', 257);
+  h.write('00', 263);
+  let sum = 0;
+  for (const byte of h) sum += byte;
+  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+  const pad = Buffer.alloc((512 - (body.length % 512)) % 512);
+  return Buffer.concat([h, body, pad]);
+}
+
+function tarGz(entries: Buffer[]): Buffer {
+  return zlib.gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]));
+}
+
+describe.skipIf(process.platform === 'win32')('agent: backup restore confinement', () => {
+  async function restore(archiveName: string, archive: Buffer, destination: string) {
+    const up = await fetch(`${BASE}/api/v1/backups/upload?name=${archiveName}`, {
+      method: 'POST',
+      headers: AUTH,
+      body: new Uint8Array(archive),
+    });
+    expect(up.status).toBe(200);
+    return fetch(`${BASE}/api/v1/backups/restore`, {
+      method: 'POST',
+      headers: { ...AUTH, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: archiveName, destination }),
+    });
+  }
+
+  it('refuses an archive that writes through one of its own symlinks', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-outside-'));
+    const dest = path.join(sandboxRoot, 'restore-evil');
+    await fs.mkdir(dest);
+    try {
+      const evil = tarGz([
+        tarEntry('link', { type: '2', link: outside }),
+        tarEntry('link/pwned.txt', { content: 'escaped' }),
+      ]);
+      const res = await restore('evil-link.tar.gz', evil, dest);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/symlink/i);
+      // The point of the guard: nothing landed outside the configured roots.
+      await expect(fs.stat(path.join(outside, 'pwned.txt'))).rejects.toThrow();
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a member with a path-traversal name', async () => {
+    const dest = path.join(sandboxRoot, 'restore-dots');
+    await fs.mkdir(dest);
+    const res = await restore('evil-dots.tar.gz', tarGz([tarEntry('../escaped.txt', { content: 'x' })]), dest);
+    expect(res.status).toBe(400);
+  });
+
+  it('still restores an ordinary archive, including a symlink that nothing is written through', async () => {
+    const dest = path.join(sandboxRoot, 'restore-ok');
+    await fs.mkdir(dest);
+    const ok = tarGz([
+      tarEntry('site/', { type: '5' }),
+      tarEntry('site/index.html', { content: '<h1>hi</h1>' }),
+      tarEntry('site/current', { type: '2', link: '/srv/releases/1' }),
+    ]);
+    const res = await restore('good-site.tar.gz', ok, dest);
+    expect(res.status).toBe(200);
+    expect(await fs.readFile(path.join(dest, 'site', 'index.html'), 'utf-8')).toBe('<h1>hi</h1>');
   });
 });
 
