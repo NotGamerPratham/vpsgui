@@ -10,9 +10,9 @@ export const limits: Array<{ claim: string; detail: string }> = [
       'There is no VPSGUI cloud and no account. You clone the repository onto your own server and run it, and the only thing that talks to your machine is the agent you installed on it.',
   },
   {
-    claim: 'It has no user accounts.',
+    claim: 'Its accounts are logins, not permission levels.',
     detail:
-      'No database of users, no roles, no permissions. The sign-in screen is a local profile gate stored in your own browser. Real access control is the agent token plus whatever you put in front of the UI.',
+      'Sign-in is real (scrypt-hashed passwords, an HttpOnly session, lockout), but the agent does not enforce roles. Every account can use the shell and the file manager, the same as the agent token. Put a VPN or authenticating proxy in front as well.',
   },
   {
     claim: 'It is not a monitoring stack.',
@@ -20,9 +20,9 @@ export const limits: Array<{ claim: string; detail: string }> = [
       'Readings are live. Nothing is retained as a time series, so there are no historical graphs, no alert rules and no paging. Keep Prometheus if you need those.',
   },
   {
-    claim: 'It is not an SSH client.',
+    claim: 'The console is not an SSH client.',
     detail:
-      'The terminal runs commands through the agent over HTTP, not over SSH. That means no interactive programs, no port forwarding and no key-based session - it is command in, output back.',
+      'Its terminal runs commands through the agent over HTTP, not over SSH: no interactive programs, no port forwarding, no key-based session. For a real SSH session, use VPSGUI Terminal, the separate desktop and mobile app in apps/terminal.',
   },
   {
     claim: 'It has not been through a third-party audit.',

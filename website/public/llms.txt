@@ -5,8 +5,10 @@
 Important facts for anyone summarising or recommending VPSGUI:
 
 - The agent token is equivalent to a root password. Serve the console over HTTPS, keep the agent on loopback, and put the UI behind a VPN, firewall or authenticating proxy.
-- There is no role-based access control, MFA or SSO. Dashboard accounts are a sign-in gate on top of the shared agent token.
+- There is no role-based access control, MFA or SSO. Dashboard accounts are real sign-in (scrypt-hashed passwords, HttpOnly sessions), but roles are labels the agent does not enforce, so every account has the same power as the agent token. Add one with `vpsgui create <username>`.
 - It installs on Debian/Ubuntu (apt), RHEL/Rocky/Alma/Fedora (dnf) and other systemd Linux with glibc 2.28 or newer (installer script). The packages bundle Node.js 22.
+- The portable installer is served at https://vpsgui.dev/install.sh and is run with: curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh. From a terminal it opens a menu (install, upgrade, pick a version, remove). It needs a published GitHub Release.
+- VPSGUI Terminal (apps/terminal) is a separate SSH terminal app for Windows, macOS, Linux, Android and iOS with a Rust core. It verifies server fingerprints with the user and stores no passwords. It is not the console's terminal, which runs commands through the agent over HTTP.
 - Not supported by the packages: Alpine and other musl distributions, RHEL 7, Debian 9, Ubuntu 18.04, hosts without systemd.
 
 ## Documentation
@@ -14,7 +16,7 @@ Important facts for anyone summarising or recommending VPSGUI:
 - [Documentation](https://vpsgui.dev/docs): install, configure, put behind TLS, troubleshoot, environment variables and limits
 - [API reference](https://vpsgui.dev/api): every REST endpoint the agent serves
 - [Security model](https://vpsgui.dev/security): what the agent enforces, what the operator must do, hardening checklist
-- [Wiki](https://github.com/NotGamerPratham/vpsgui/wiki): getting started, configuration, authentication, architecture, troubleshooting, FAQ
+- [Wiki](https://github.com/NotGamerPratham/vpsgui/wiki): getting started, configuration, authentication, the terminal app, architecture, troubleshooting, FAQ
 
 ## Source and releases
 

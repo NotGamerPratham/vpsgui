@@ -404,7 +404,7 @@ class _Accounts(_Resource):
         Needs the agent token itself (a dashboard session is refused) and works at any time, not just
         on first run. It opens no session; the person the account is for signs in. HTTP 409 if the
         username is taken, 400 if it or the password breaks the rules (the message says which).
-        ``role`` is one of owner, admin, devops, developer, viewer; it defaults to ``owner`` for a
+        ``role`` is a label (owner, admin, devops, developer, viewer), not a permission: the agent does not enforce roles. It defaults to ``owner`` for a
         host's first account and ``admin`` for every later one.
         """
         body: Dict[str, Any] = {"username": username, "password": password}

@@ -7,6 +7,24 @@ import type { FaqItem } from '@/types';
  */
 export const faqs: FaqItem[] = [
   {
+    id: 'terminal-app',
+    question: 'Is there an app for SSH from my phone or laptop?',
+    answer:
+      'Yes, VPSGUI Terminal, in apps/terminal: one app for Windows, macOS, Linux, Android and iOS. It is a real SSH client with a Rust core. It asks you to trust a new server\'s fingerprint, refuses a server whose key has changed, and stores no passwords. It is separate from the console: you do not need VPSGUI installed on a server to SSH into it. It has been run on Windows against OpenSSH, and not yet on a phone.',
+  },
+  {
+    id: 'installer',
+    question: 'Is it safe to pipe the installer into sudo?',
+    answer:
+      'The documented command saves the installer to a file first (curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh), so you can read it before or after it runs. Piping it straight into sudo would run whatever the URL returns at that moment, unread, as root. The script is written so that a download that drops halfway runs nothing, and it verifies the release tarball against SHA256SUMS. That proves the download is intact, not that the release is authentic; for that use the signed apt or dnf repository.',
+  },
+  {
+    id: 'create-user',
+    question: 'How do I add another dashboard user?',
+    answer:
+      'Run vpsgui create <username> from a machine where you have run vpsgui login. It asks for the password twice with echo off. A password given on the command line works but stays in your shell history. Every account can do what the agent token can, because roles are labels the agent does not enforce.',
+  },
+  {
     id: 'hosted',
     question: 'Is VPSGUI a hosted service?',
     answer:
@@ -22,7 +40,7 @@ export const faqs: FaqItem[] = [
     id: 'auth',
     question: 'Does it have user accounts, roles or permissions?',
     answer:
-      'It does not, and this is the most important thing to understand before exposing it. The sign-in screen is a local profile gate stored in your own browser - it is not authentication. VPSGUI ships no user database and no RBAC. The real access control is the agent token plus whatever you put in front of the UI: a VPN, a firewall rule, or an authenticating reverse proxy.',
+      'Accounts, yes; permissions, no, and that distinction matters before you expose it. Sign-in is real: passwords are scrypt-hashed, the session is an HttpOnly cookie, and repeated failures lock the client out. Create more accounts with `vpsgui create <username>`. But the agent does not enforce roles: they are labels, and every signed-in account can use the shell and the file manager, the same as the token. Treat each account as a root login, and keep a VPN, firewall rule or authenticating reverse proxy in front of the console as well.',
   },
   {
     id: 'distros',

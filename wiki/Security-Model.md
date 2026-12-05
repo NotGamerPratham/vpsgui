@@ -34,6 +34,22 @@ who can reach the agent with it owns the machine.
 If you need multi-user access control, put it in front of VPSGUI: nginx `auth_basic`, an
 authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access), or a VPN.
 
+## Dashboard accounts
+
+Accounts are real sign-in: scrypt-hashed passwords in a mode `0600` store, an HttpOnly SameSite=Strict
+session cookie, 12-hour in-memory sessions, and the shared failed-sign-in lockout. They decide who may
+open the console. They do **not** limit what a signed-in account can do: roles are labels the agent never
+checks, so every account can use the shell and the file manager, the same as the token. Treat each one as
+a root login. `vpsgui create <username>` (or `POST /api/v1/auth/accounts`, agent token required) adds one;
+see [[Authentication]].
+
+## The terminal app
+
+[[VPSGUI Terminal|Terminal-App]] is a separate SSH client and has its own, smaller model: it shows a new
+server's SHA-256 fingerprint for you to trust, refuses a server whose key has changed, never stores a
+password (a private key is remembered by path only), and gives its window only `core:default`
+permissions under a strict content-security policy.
+
 ## Deployment checklist
 
 1. **Serve over HTTPS.** The token is a bearer header on every request. `certbot --nginx -d <domain>`.

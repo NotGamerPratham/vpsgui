@@ -44,6 +44,18 @@
         "dev"
       ],
       "port": 5173
+    },
+    {
+      "name": "website-bun",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "--cwd",
+        "website",
+        "dev"
+      ],
+      "port": 3007,
+      "autoPort": true
     }
   ]
 }

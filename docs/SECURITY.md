@@ -26,13 +26,14 @@ There is exactly one authentication control in VPSGUI: the **agent token**.
 
 Be explicit about this, because earlier revisions of this document claimed otherwise:
 
-- **There is no RBAC.** No roles, permissions, or per-user access control are implemented or
-  enforced anywhere in the codebase. A `role` field exists on the local profile object and is never
-  checked. Do not rely on it.
-- **There is no user authentication.** The login page creates a local browser profile and checks no
-  password. It keeps a casual visitor off the dashboard routes; it is not a security boundary and
-  can be bypassed from browser devtools in seconds.
-- **There is no MFA, SSO, or session management.**
+- **There is no RBAC.** Dashboard accounts carry a `role` (`owner`, `admin`, `devops`, `developer`,
+  `viewer`), but it is a label: the agent never checks it before acting. Every signed-in account can
+  use the shell and the file manager, the same as the agent token. Do not rely on a role to limit anyone.
+- **There is no MFA or SSO.**
+
+What does exist, for contrast: dashboard accounts with scrypt-hashed passwords in a `0600` store, an
+HttpOnly SameSite=Strict session cookie with a 12-hour in-memory lifetime, and the shared failed-sign-in
+lockout. That is real authentication; it is not authorization.
 - **There is no audit log.** The audit page renders whatever the agent returns from an endpoint the
   agent does not implement, so it is always empty.
 

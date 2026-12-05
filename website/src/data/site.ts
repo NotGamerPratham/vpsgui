@@ -56,6 +56,10 @@ export const installCommand =
 export const agentInstallCommand =
   'curl -fsSLO https://raw.githubusercontent.com/NotGamerPratham/vpsgui/main/agent/install.sh';
 
+/** The portable installer: saved to disk so it can be read, then run. Served from this site. */
+export const installerCommand =
+  'curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh';
+
 export const navLinks: NavLink[] = [
   { label: 'Home', href: '/' },
   { label: 'Features', href: '/#features' },

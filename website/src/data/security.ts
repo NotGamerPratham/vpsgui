@@ -63,7 +63,7 @@ export const securityDuties: SecurityPoint[] = [
   {
     id: 'network',
     title: 'Gate the network path',
-    body: 'There is no user database and no RBAC. A VPN, firewall allowlist or authenticating proxy is what stands between the internet and root on your box.',
+    body: 'Dashboard accounts are a real sign-in, not a permission model: every account can do what the token can. A VPN, firewall allowlist or authenticating proxy is still what stands between the internet and root on your box.',
     icon: Network,
     kind: 'duty',
   },

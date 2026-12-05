@@ -1,12 +1,15 @@
 import {
   Activity,
   Boxes,
+  Download,
   FolderTree,
   KeyRound,
   Network,
+  Smartphone,
   Package,
   ShieldCheck,
   TerminalSquare,
+  UserPlus,
   Workflow,
 } from 'lucide-react';
 
@@ -25,6 +28,27 @@ export const features: Feature[] = [
     description:
       'CPU, memory, load, disk and network read from /proc and /sys on every poll. Anything the host cannot answer comes back null and renders as an empty state - never as a plausible-looking number.',
     icon: Activity,
+  },
+  {
+    id: 'installer',
+    title: 'One-line installer',
+    description:
+      'Saves the installer to disk so you can read it, then opens a keyboard-driven menu: install, upgrade, pick a version or remove. It verifies the download against SHA256SUMS, never touches an install that apt or dnf owns, and runs nothing until the whole script has arrived.',
+    icon: Download,
+  },
+  {
+    id: 'accounts',
+    title: 'Accounts from the command line',
+    description:
+      'vpsgui create <username> adds a dashboard account in one command, asking for the password with echo off. Sign-in is real (scrypt-hashed, HttpOnly session), but roles are labels: every account has the same power as the agent token.',
+    icon: UserPlus,
+  },
+  {
+    id: 'terminal-app',
+    title: 'SSH terminal app',
+    description:
+      'A separate app for Windows, macOS, Linux, Android and iOS with a Rust SSH core. It shows a new server\'s fingerprint for you to trust, refuses a changed key, and never stores a password. Hosts, snippets, history and themes sit in one quiet side panel.',
+    icon: Smartphone,
   },
   {
     id: 'terminal',
