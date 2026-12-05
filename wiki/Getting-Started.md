@@ -21,14 +21,12 @@ sudo curl -fsSL https://vpsgui.dev/vpsgui.repo -o /etc/yum.repos.d/vpsgui.repo
 sudo dnf install vpsgui -y
 ```
 
-**Anything else with systemd and glibc 2.28+:** download, read, then run the installer.
+**Anything else with systemd and glibc 2.28+:** one line downloads the installer and opens its text interface (arrow keys and Enter)
+(install, upgrade, a specific version, or remove). The script stays on disk as `vpsgui-install.sh`
+so you can read it.
 
 ```bash
-curl -fsSLO https://github.com/NotGamerPratham/vpsgui/releases/latest/download/install.sh
-```
-
-```bash
-less install.sh && sudo sh install.sh
+curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh
 ```
 
 > The repository one-liners work once the maintainer has published the signed repositories. Until

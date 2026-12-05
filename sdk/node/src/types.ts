@@ -397,3 +397,22 @@ export interface PackagesResult {
     description: string;
   }>;
 }
+
+/** The roles a dashboard account can hold. */
+export type AccountRole = 'owner' | 'admin' | 'devops' | 'developer' | 'viewer';
+
+export interface AccountInput {
+  /** 3-32 characters: letters, digits, dot, underscore or hyphen. Stored lower-case. */
+  username: string;
+  /** At least 12 characters. Sent once, over the agent URL, and stored only as a salted scrypt hash. */
+  password: string;
+  /** Defaults to `owner` for a host's first account and `admin` for every later one. */
+  role?: AccountRole;
+}
+
+/** A dashboard account as the agent reports it. The password hash never leaves the agent. */
+export interface Account {
+  id: string;
+  username: string;
+  role: AccountRole;
+}

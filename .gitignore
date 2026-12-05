@@ -78,3 +78,7 @@ __pycache__/
 
 # Local promo-video project (HyperFrames renders, caches and captures)
 /videos/
+
+# Windows reserved device name. A stray `> nul` / `2>nul` run from Git Bash creates a real file with
+# this name that git cannot index ("short read while indexing nul"), which breaks `git add .`.
+nul

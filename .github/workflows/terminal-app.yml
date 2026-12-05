@@ -1,0 +1,162 @@
+name: Terminal app
+
+# VPSGUI Terminal (apps/terminal): the SSH terminal for desktop and phones.
+#
+#   every change   typecheck, interface tests, a production build of the interface, and the Rust
+#                  tests (storage, and the SSH core against an in-process SSH server)
+#   terminal-v*    the same, then installers for Windows, macOS (Apple silicon and Intel) and Linux
+#                  attached to a DRAFT GitHub release, plus a debug Android APK as a build artifact
+#
+# Not here, on purpose: Android release signing and the whole of iOS. Both need credentials that
+# belong to whoever publishes the app (a keystore; an Apple Developer account and a Mac). See
+# apps/terminal/README.md for the commands.
+
+on:
+  push:
+    branches: [main]
+    tags: ['terminal-v*']
+    paths:
+      - 'apps/terminal/**'
+      - '.github/workflows/terminal-app.yml'
+  pull_request:
+    paths:
+      - 'apps/terminal/**'
+      - '.github/workflows/terminal-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terminal-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LINUX_LIBS: >-
+    libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev
+    libayatana-appindicator3-dev librsvg2-dev
+
+jobs:
+  test:
+    name: Typecheck, test, build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/terminal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/terminal/src-tauri
+
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y ${LINUX_LIBS}
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Interface tests
+        run: bun run test
+
+      - name: Build the interface
+        run: bun run build
+
+      - name: Rust tests (storage, and the SSH core against an in-process server)
+        working-directory: apps/terminal/src-tauri
+        run: cargo test --lib
+
+  desktop:
+    name: Installer (${{ matrix.name }})
+    if: startsWith(github.ref, 'refs/tags/terminal-v')
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, args: '' }
+          - { name: Linux, os: ubuntu-22.04, args: '' }
+          - { name: macOS (Apple silicon), os: macos-latest, args: '--target aarch64-apple-darwin' }
+          - { name: macOS (Intel), os: macos-latest, args: '--target x86_64-apple-darwin' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ contains(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/terminal/src-tauri
+
+      - name: System libraries
+        if: startsWith(matrix.os, 'ubuntu')
+        run: sudo apt-get update && sudo apt-get install -y ${LINUX_LIBS}
+
+      - name: Install
+        working-directory: apps/terminal
+        run: bun install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/terminal
+          tauriScript: bunx tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: 'VPSGUI Terminal ${{ github.ref_name }}'
+          releaseBody: 'Installers for VPSGUI Terminal. Unsigned: your system may warn on first run.'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  android:
+    name: Android (debug APK)
+    if: startsWith(github.ref, 'refs/tags/terminal-v')
+    needs: test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/terminal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/terminal/src-tauri
+
+      - name: NDK
+        run: |
+          sdkmanager "ndk;27.0.12077973"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Generate the Android project and build
+        run: |
+          bun run tauri android init
+          bun run tauri android build --apk --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vpsgui-terminal-android-debug
+          path: apps/terminal/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

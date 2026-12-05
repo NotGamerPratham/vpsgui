@@ -3,6 +3,7 @@ import * as readline from 'readline';
 import { Writable } from 'stream';
 
 import { VpsguiClient, VpsguiError } from './client';
+import type { AccountRole } from './types';
 import {
   Config,
   configPath,
@@ -22,7 +23,7 @@ import {
  * with.
  */
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 // ---------------------------------------------------------------------------
 // Output
@@ -496,6 +497,67 @@ async function cmdHealth(args: Args): Promise<void> {
   }
 }
 
+const ROLES = ['owner', 'admin', 'devops', 'developer', 'viewer'];
+
+/**
+ * Create a dashboard account: `vpsgui create <username> [password]`.
+ *
+ * The password is optional on purpose. Given on the command line it works (that is the quick form),
+ * but it lands in shell history and the process list, so the command says so and the docs lead with
+ * the prompt, which asks twice and echoes nothing.
+ */
+async function cmdCreate(args: Args): Promise<void> {
+  const creds = await loadCredentials(flagString(args, 'profile'));
+  if (!creds) fail('Not signed in.', 'Run: vpsgui login');
+
+  const username = (args.positional[0] || (await prompt('Username: '))).trim();
+  if (!username) fail('No username entered.');
+
+  const role = flagString(args, 'role');
+  if (role !== undefined && !ROLES.includes(role)) {
+    fail(`Role must be one of: ${ROLES.join(', ')}`);
+  }
+
+  let password = args.positional[1];
+  if (password !== undefined) {
+    process.stderr.write(
+      `${yellow('note')} ${dim('A password on the command line stays in shell history. Leave it off to be asked instead.')}\n`,
+    );
+  } else {
+    password = await promptSecret('Password: ');
+    if (process.stdin.isTTY) {
+      const again = await promptSecret('Repeat password: ');
+      if (again !== password) fail('The two passwords do not match.');
+    }
+  }
+  if (!password) fail('No password entered.');
+
+  // The password travels to the agent over whatever URL the profile uses. Plain HTTP to another
+  // machine means it crosses the network readable, which is worth a line before it happens.
+  const host = new URL(creds.url).hostname;
+  const local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
+  if (creds.url.startsWith('http://') && !local) {
+    process.stderr.write(
+      `${yellow('warning')} ${creds.url} is plain HTTP, so this password crosses the network unencrypted. ` +
+        `Prefer https, or an SSH tunnel.\n`,
+    );
+  }
+
+  const client = new VpsguiClient({ baseUrl: creds.url, token: creds.token });
+  try {
+    const account = await client.accounts.create({
+      username,
+      password,
+      ...(role ? { role: role as AccountRole } : {}),
+    });
+    out(`${green('Created')} account ${bold(account.username)} ${dim(`(${account.role})`)}`);
+    out(`${dim('dashboard')}  ${creds.url.replace(/\/api\/v1$/, '')}/`);
+  } catch (e) {
+    const { message, hint } = describe(e);
+    fail(message, hint);
+  }
+}
+
 function cmdHelp(): void {
   out(`${bold('vpsgui')} ${dim(VERSION)} - control a VPSGUI agent from the terminal`);
   out();
@@ -506,6 +568,9 @@ function cmdHelp(): void {
   out(`  login [url]        Save credentials for a host, after checking they work`);
   out(`  logout             Forget this machine's copy of the token`);
   out(`  whoami             Show the active profile and confirm the agent accepts it`);
+  out();
+  out(bold('Accounts'));
+  out(`  create <user> [pass] Create a dashboard account (asks for the password if omitted)`);
   out();
   out(bold('Hosts'));
   out(`  profiles           List saved hosts`);
@@ -520,6 +585,7 @@ function cmdHelp(): void {
   out();
   out(bold('Options'));
   out(`  --profile <name>   Act on a specific saved host`);
+  out(`  --role <role>      Role for create: owner, admin, devops, developer, viewer (default admin)`);
   out(`  --url <url>        Agent URL, for login`);
   out(`  --token <token>    Agent token, for login ${dim('(ends up in shell history)')}`);
   out(`  --version          Print the version`);
@@ -553,6 +619,8 @@ async function main(): Promise<void> {
     case 'whoami':
     case 'me':
       return cmdWhoami(args);
+    case 'create':
+      return cmdCreate(args);
     case 'profiles':
       return cmdProfiles();
     case 'use':

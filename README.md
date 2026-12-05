@@ -76,6 +76,13 @@ RHEL/Rocky/Alma/Fedora, and a portable installer for other systemd distributions
 arm64 and 32-bit ARM). See [Linux installation](docs/LINUX_INSTALLATION.md) for the commands, what was
 tested, and what is not covered.
 
+**One line for any systemd distribution** (it saves the installer to disk, so you can read it, then opens
+a menu: install, upgrade, a specific version, or remove):
+
+```bash
+curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh
+```
+
 To build from source instead, requires **Node.js 18+**. Clone, then run the deploy script as root - it installs dependencies,
 builds the frontend, publishes it to `/var/www/vpsgui/dist`, installs the agent as a systemd
 service, and configures nginx:
@@ -122,6 +129,7 @@ The installer prints an agent token on completion. Paste it into the web UI unde
 VPSGUI/
 ├── apps/
 │   ├── web/             # React 18 + Vite + TypeScript Web Workspace
+│   ├── terminal/        # VPSGUI Terminal: an SSH terminal for desktop and phones (Rust + Tauri)
 │   └── docs/            # Technical Documentation Portal
 ├── packages/
 │   ├── ui/              # Reusable Atomic UI Component Library
@@ -216,9 +224,29 @@ vpsgui ls /etc                     # list a directory on the host
 vpsgui exec 'systemctl status nginx'
 ```
 
+Add a dashboard account in one command, from any machine you have signed in on:
+
+```bash
+vpsgui create alice
+```
+
+It asks for the password twice with echo off. `vpsgui create alice <password>` also works for a quick
+one, but a password typed on the command line stays in your shell history, so the command says so.
+The first account on a host becomes its owner and later ones default to `admin` (`--role` picks
+another). It needs the agent token, which a signed-in `vpsgui` already has.
+
 Several hosts are several profiles; `--profile` works on every command. In CI, set
 `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence over any
 saved profile, so nothing touches the disk.
+
+## Terminal app
+
+[`apps/terminal`](apps/terminal) is **VPSGUI Terminal**, a small SSH terminal for your servers on
+Windows, macOS, Linux, Android and iOS. The SSH core is Rust ([russh](https://github.com/Eugeny/russh)
+on [Tauri 2](https://tauri.app)); the window is a thin [xterm.js](https://xtermjs.org) terminal with
+one side panel for hosts, snippets, history and themes. It checks server fingerprints with you, never
+stores a password, and keeps memory bounded for small devices. See its
+[README](apps/terminal/README.md) to run or build it.
 
 ---
 

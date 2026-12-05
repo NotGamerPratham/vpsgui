@@ -85,17 +85,22 @@ the fingerprint it shows with the one the maintainer publishes before accepting.
 
 ## Any other distribution (the installer)
 
-For openSUSE, Arch, Amazon Linux and anything else with systemd and glibc 2.28+. Download it, read
-it, then run it as root: piping a remote script straight into `sudo` runs whatever the URL returns at
-that moment.
+For openSUSE, Arch, Amazon Linux and anything else with systemd and glibc 2.28+. One line downloads
+the installer and runs it as root:
 
 ```bash
-curl -fsSLO https://github.com/NotGamerPratham/vpsgui/releases/latest/download/install.sh
+curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh
 ```
 
-```bash
-less install.sh && sudo sh install.sh
-```
+Run from a terminal with no options, it opens a text interface you drive with the arrow keys (or j/k), Enter, the number keys and q: install or upgrade to the latest
+release, install a specific version, remove VPSGUI and keep the token and accounts, or remove it and
+delete them (that last choice makes you type `purge`). It then shows what it is about to do and asks
+before it starts. Pass any option, or run it without a terminal (a script, CI), and there is no
+menu: it acts at once, as before. `-y` installs the latest release without asking.
+
+The script is saved to `vpsgui-install.sh`, so you can read it (`less vpsgui-install.sh`) before or
+after it runs. It is deliberately not piped into `sudo sh`, which would run whatever the URL
+returns at that moment with no chance to inspect it.
 
 It checks systemd, glibc and the CPU, installs nginx/openssl/curl with whichever of `apt`, `dnf`,
 `yum`, `zypper` or `pacman` is present, downloads the matching tarball, **verifies its SHA-256**

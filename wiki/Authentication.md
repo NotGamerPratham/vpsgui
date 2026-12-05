@@ -45,12 +45,42 @@ Check whether an account exists:
 curl -s http://127.0.0.1:46509/api/v1/auth/status
 ```
 
+## Creating more accounts
+
+From any machine you have run `vpsgui login` on:
+
+```bash
+vpsgui create alice
+```
+
+It asks for the password twice with echo off. `vpsgui create alice <password>` also works, but a
+password on the command line stays in shell history, so prefer the prompt. The first account on a
+host becomes its `owner`; later ones default to `admin`, and `--role` picks `owner`, `admin`,
+`devops`, `developer` or `viewer`. Passwords need 12 or more characters. The account can sign in at
+the dashboard straight away; the command opens no session of its own.
+
+The same thing over HTTP, for scripts (the agent token is required, a signed-in dashboard session is
+refused, and it works at any time, not only on first run):
+
+```bash
+curl -X POST http://127.0.0.1:46509/api/v1/auth/accounts \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"choose-something-long","role":"admin"}'
+```
+
+Answers: `201` with the new `{ id, username, role }`, `409` if the name is taken, `400` with the
+reason for a weak password, a bad name or an unknown role, `401` without the token. If you send the
+request to plain HTTP on another machine the password crosses the network readable; use HTTPS or an
+SSH tunnel. `vpsgui create` warns about this.
+
 ## Related endpoints
 
 | Method and path | Purpose |
 |---|---|
 | `GET /api/v1/auth/status` | `configured` (whether any account exists) and the minimum password length |
 | `POST /api/v1/auth/bootstrap` | create the first account (agent token required) |
+| `POST /api/v1/auth/accounts` | create an account at any time (agent token required; a session is refused) |
 | `POST /api/v1/auth/login` | sign in, sets the session cookie |
 | `POST /api/v1/auth/logout` | end the session |
 | `GET /api/v1/auth/me` | the signed-in user |

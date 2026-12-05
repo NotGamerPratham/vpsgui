@@ -13,14 +13,49 @@ Components carry their own version numbers today:
 
 | Component | Version | Where it is defined |
 |---|---|---|
-| Agent | 1.7.0 | `AGENT_VERSION` in `agent/server.js` |
-| Node SDK and CLI (`vpsgui`) | 1.2.0 | `sdk/node/package.json` |
+| Agent | 1.8.0 | `AGENT_VERSION` in `agent/server.js` |
+| Node SDK and CLI (`vpsgui`) | 1.3.0 | `sdk/node/package.json` |
 | Console | 1.0.0 | `package.json` |
 | Website | 1.0.0 | `website/package.json` |
 
 ## [Unreleased]
 
 ### Added
+- **VPSGUI Terminal** (`apps/terminal`): a small SSH terminal for Windows, macOS, Linux, Android and
+  iOS. The SSH core is Rust (russh on Tauri 2); the window is an xterm.js terminal with one side panel
+  for Hosts, Snippets, History and Themes, and a key row (Esc, Tab, Ctrl, arrows) on phones. A new
+  server's SHA-256 fingerprint is shown for you to trust, and a server whose key changes is refused
+  outright. No password is ever stored: passwords and passphrases are asked for at connect time, and a
+  private key is remembered by path, never copied. Output is flow-controlled (the core stops reading
+  at 256 KiB undrawn), scrollback is bounded and smaller on low-memory devices, and animation is
+  transform and opacity only, switched off for reduced motion and on small devices. Tested end to end:
+  an in-process SSH server for host-key trust, sign-in, input, resize and flow control, plus one run
+  against a real OpenSSH 10.2 server. CI tests every change and, on a `terminal-v*` tag, builds the
+  desktop installers (draft release) and a debug Android APK. Android release signing and iOS need the
+  publisher's credentials and are not in CI.
+- **`vpsgui create <username> [password]`** makes a dashboard account in one command (Node CLI 1.3.0,
+  Python CLI 1.3.0, agent 1.8.0). Leave the password off and it asks twice with echo off; a password
+  on the command line works but stays in shell history, so the command says so. The first account on a
+  host becomes its owner, later ones default to admin, and `--role` picks owner, admin, devops,
+  developer or viewer. It warns before sending a password over plain HTTP to another machine. Behind it
+  is `POST /api/v1/auth/accounts`, which needs the agent token (a dashboard session is refused), works
+  any time rather than only on first run, opens no session, and answers 201, 409 for a taken name, 400
+  with the reason, or 401. Both SDKs gain `accounts.create(...)`. `AGENT_USERS_DB` moves the account
+  store.
+- **Installer TUI and a one-line command** (issue 3). `curl -fsSLo vpsgui-install.sh
+  https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh` downloads the installer and, from a
+  terminal with no options, opens a colourful text interface under an ASCII VPSGUI logo and the NGP
+  Cloud sponsor banner (the sponsor's mark drawn in half-block pixels, with the disclosure that NGP
+  Cloud is run by VPSGUI's author, and two plain lines where the terminal cannot show it). Move with
+  the arrow keys or j/k, choose with Enter or a number, quit with q: install or upgrade to the latest
+  release, install a specific version, remove (keeping the token and accounts), or remove and delete
+  them (typed `purge` to confirm). It shows the distribution and what is installed, and asks before
+  acting. Any option, `-y`, or no terminal skips the menu and behaves as before, so scripts and CI
+  are unaffected. The script is saved to disk rather than piped into `sudo sh`, so it can be read,
+  which keeps the project's rule against running an unread remote script as root.
+- **The installer is served at `https://vpsgui.dev/install.sh`.** `scripts/install.sh` stays the only
+  copy anyone edits; the website build copies it into the site (and the deploy fails unless the two
+  are byte-identical), so the link can never serve a stale installer.
 - **Catalog: Download to server.** Each container image in the catalog now has a button that makes
   the agent run `docker pull` on the host, in place of copying a command into a terminal. The agent
   accepts only images that are in its own catalog (anything else gets a 403), refuses a second download
@@ -56,6 +91,23 @@ Components carry their own version numbers today:
   tooling) and needs major-version bumps, so it is left for a separate change.
 
 ### Fixed
+- Two overlapping first-account requests could both succeed, and any two overlapping writes to the
+  account store could drop one: each read the file, waited on hashing and disk, then wrote its own
+  copy back. Writes to the store now go one at a time.
+- **Installer hardening** (`scripts/install.sh`):
+  - The whole script is one function called on its last line, so piping a download that drops
+    halfway runs nothing instead of a truncated installer as root.
+  - `--version` and the menu's version prompt accept only a release number; a slash, space or `%` can
+    no longer change the download URL.
+  - `--uninstall`, and the menu's Remove, refuse to touch a `.deb` or `.rpm` install and name the
+    `apt` or `dnf` command instead; deleting a package's files behind its back left the package
+    database claiming vpsgui was installed.
+  - An arrow key whose bytes arrive apart over a slow SSH link is no longer read as Esc, and Esc no
+    longer quits (q does); a terminal under 14 rows gets numbered prompts, because the redraw would
+    scroll.
+  - A host set up from source (`run.sh`) is reported as installed "from source", not "not installed".
+  - With no release published, the message says so and points at the source install, instead of
+    "could not work out the latest release". `--help` also works when the script is piped.
 - A request body that was valid JSON but not an object (`null`, an array, a number) used to throw on
   the first field read and came back as a 500. It is now a 400.
 - A malformed percent-escape in a cookie (`%`) made `decodeURIComponent` throw, failing every request

@@ -19,10 +19,12 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'scripts/install.sh'
       - '.github/workflows/website.yml'
   pull_request:
     paths:
       - 'website/**'
+      - 'scripts/install.sh'
       - '.github/workflows/website.yml'
   workflow_dispatch:
 
@@ -70,6 +72,8 @@ jobs:
         run: |
           set -e
           test -f dist/index.html -a -f dist/404.html -a -f dist/docs/index.html
+          # The installer ships at the domain root and is byte-for-byte the one in scripts/.
+          cmp dist/install.sh ../scripts/install.sh
           # Root-absolute src/href values that skip the base would 404 on Pages.
           BAD="$(grep -ohE '(href|src)="/[^"]*"' dist/index.html dist/docs/index.html dist/404.html \
                  | grep -vE "\"${SITE_BASE%/}(/|\")|\"${SITE_BASE%/}#" | sort -u || true)"

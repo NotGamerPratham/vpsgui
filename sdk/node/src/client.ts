@@ -25,6 +25,8 @@ import type {
   SystemUser,
   TopologyLayer,
   PackagesResult,
+  AccountInput,
+  Account,
   AgentInfo,
   CommandResult,
   MutationResult,
@@ -87,6 +89,7 @@ export class VpsguiClient {
   readonly databases: DatabasesResource;
   readonly proxy: ProxyResource;
   readonly terminal: TerminalResource;
+  readonly accounts: AccountsResource;
 
   constructor(config: VpsguiClientConfig) {
     if (!config?.baseUrl) throw new Error('VpsguiClient requires a baseUrl');
@@ -109,6 +112,7 @@ export class VpsguiClient {
     this.databases = new DatabasesResource(this);
     this.proxy = new ProxyResource(this);
     this.terminal = new TerminalResource(this);
+    this.accounts = new AccountsResource(this);
   }
 
   /** @internal */
@@ -410,5 +414,19 @@ class TerminalResource extends Resource {
    */
   exec(command: string): Promise<CommandResult & { command: string }> {
     return this.client.request('POST', '/terminal/exec', { command }, 20000);
+  }
+}
+
+class AccountsResource extends Resource {
+  /**
+   * Create a dashboard account.
+   *
+   * Needs the agent token itself (a dashboard session is refused), and works at any time, not just on
+   * first run. It opens no session; the person the account is for signs in. HTTP 409 if the username
+   * is taken, 400 if it or the password breaks the rules (the message says which).
+   */
+  async create(input: AccountInput): Promise<Account> {
+    const res = await this.client.request<{ user: Account }>('POST', '/auth/accounts', input);
+    return res.user;
   }
 }

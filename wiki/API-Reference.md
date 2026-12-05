@@ -40,6 +40,7 @@ locked out.
 |---|---|---|
 | GET | `/api/v1/agent/info` | agent version and runtime details |
 | POST | `/api/v1/auth/bootstrap` | create the first dashboard account (token required, only while none exists) |
+| POST | `/api/v1/auth/accounts` | create a dashboard account at any time (agent token required, not a session) |
 | POST | `/api/v1/auth/login` | sign in |
 | POST | `/api/v1/auth/logout` | sign out |
 | GET | `/api/v1/auth/me` | the signed-in user |

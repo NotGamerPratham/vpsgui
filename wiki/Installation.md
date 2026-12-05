@@ -57,12 +57,13 @@ sudo dnf install ./vpsgui-<version>-1.<arch>.rpm
 ## The portable installer
 
 ```bash
-curl -fsSLO https://github.com/NotGamerPratham/vpsgui/releases/latest/download/install.sh
-less install.sh
-sudo sh install.sh
+curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh
 ```
 
-Read it before running it as root. It checks systemd, glibc and the CPU, installs nginx, openssl and
+From a terminal with no options it opens a text interface (arrow keys, Enter, q) with: install or upgrade, a specific version, remove, or
+remove and delete data). Any option, or no terminal, skips the menu; `-y` installs the latest release
+without asking. The script stays on disk as `vpsgui-install.sh`, so you can read it before or after
+it runs; it is deliberately not piped into `sudo sh`. It checks systemd, glibc and the CPU, installs nginx, openssl and
 curl with the distribution's package manager (`apt`, `dnf`, `yum`, `zypper` or `pacman`), downloads
 the matching tarball, **verifies its SHA-256** against the release's `SHA256SUMS`, unpacks it and
 configures the service.
