@@ -5,10 +5,12 @@ import { $, h, icon, LITE, toast } from './dom';
 import { mountKeybar } from './keybar';
 import { Panel } from './panel';
 import { Sessions } from './session';
+import { SftpView } from './sftp';
 import { applyChrome, themeById } from './themes';
+import type { Host } from './types';
 import './style.css';
 
-type View = 'home' | 'term';
+type View = 'home' | 'term' | 'sftp';
 
 async function main(): Promise<void> {
   if (LITE) document.documentElement.dataset.lite = '';
@@ -17,8 +19,8 @@ async function main(): Promise<void> {
   let theme = themeById((await api.settings()).theme);
   applyChrome(theme);
 
-  // The start page lists hosts, and the terminal view is the only place with a side panel. Opening a
-  // session shows the terminal; closing the last one, or the home button, shows the start page.
+  // Three views: start page (hosts/keychain/snippets/history/themes), SSH terminal with side panel,
+  // and dual-pane SFTP file transfer.
   let view: View = 'home';
   let known = 0;
   const setView = (next: View) => {
@@ -26,6 +28,10 @@ async function main(): Promise<void> {
     document.body.dataset.view = next;
     document.body.classList.remove('panel-open');
     if (next === 'term') requestAnimationFrame(() => sessions.refit());
+    if (next === 'sftp') {
+      sftp.syncHosts();
+      void sftp.ensureLocalLoaded();
+    }
   };
   document.body.dataset.view = view;
 
@@ -34,11 +40,37 @@ async function main(): Promise<void> {
     keybar.sync();
     home.refresh();
     side.refresh();
-    if (sessions.list.length === 0) setView('home');
+    if (sessions.list.length === 0 && view === 'term') setView('home');
     else if (sessions.list.length > known) setView('term');
     known = sessions.list.length;
   });
   const keybar = mountKeybar($('#keybar'), sessions);
+
+  let home!: Panel;
+  let side!: Panel;
+
+  const openSftpFor = (host?: Host) => {
+    setView('sftp');
+    if (host) void sftp.openHost(host);
+  };
+
+  const sftp = new SftpView($('#sftp'), {
+    api,
+    sessions,
+    getHosts: () => home.getHosts(),
+    onHome: () => setView('home'),
+    onOpenTerminal: (host) => {
+      setView('term');
+      void sessions.open(host).then(() => {
+        home.refresh();
+        side.refresh();
+      });
+    },
+  });
+
+  const syncAll = () => {
+    void Promise.all([home.load(), side.load()]).then(() => sftp.syncHosts());
+  };
 
   const deps = {
     api,
@@ -53,16 +85,33 @@ async function main(): Promise<void> {
       side.refresh();
     },
     onOpened: () => setView('term'),
+    onOpenSftp: (host: Host) => openSftpFor(host),
+    onDataChanged: syncAll,
   };
-  const home = new Panel($('#home-panel'), deps);
-  const side = new Panel($('#panel'), deps);
+  home = new Panel($('#home-panel'), deps);
+  side = new Panel($('#panel'), deps);
 
   mountSponsor($('#sponsor'), api);
   mountUpdate($('#update') as HTMLButtonElement, api);
 
+  const homeSftpBtn = $('#home-sftp');
+  homeSftpBtn.append(icon('sftp', 14), h('span', { text: 'SFTP' }));
+  homeSftpBtn.addEventListener('click', () => {
+    const active = sessions.active?.host;
+    openSftpFor(active);
+  });
+
   const homeBtn = $('#homebtn');
   homeBtn.append(icon('home', 18));
   homeBtn.addEventListener('click', () => setView('home'));
+
+  const termSftpBtn = $('#term-sftp');
+  termSftpBtn.append(icon('sftp', 16));
+  termSftpBtn.addEventListener('click', () => {
+    const active = sessions.active?.host;
+    if (active) openSftpFor(active);
+    else openSftpFor();
+  });
 
   // Side panel toggle: docked on a wide window, a bottom sheet on a narrow one.
   const toggle = $('#toggle');
@@ -80,13 +129,14 @@ async function main(): Promise<void> {
     await api.hostKeyDecision(p.requestId, trust);
   });
   await api.onClosed((e) => sessions.closed(e.id, e.reason));
+  await api.onSftpProgress((p) => sftp.onProgress(p));
 
   try {
     await Promise.all([home.load(), side.load()]);
+    sftp.syncHosts();
   } catch (e) {
     toast(asConnectError(e).message);
   }
-  void view;
   stage.append(h('span', { class: 'ready' }));
 }
 

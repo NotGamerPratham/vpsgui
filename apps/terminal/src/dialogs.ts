@@ -1,14 +1,14 @@
-import { h, icon, $ } from './dom';
-import { hostLabel } from './logic';
-import type { AuthKind, Host, HostKeyPrompt, Snippet } from './types';
+import { copyText, h, icon, toast, $ } from './dom';
+import { authorizedKeysCommand, hostLabel, keyShortType } from './logic';
+import type { AuthKind, Host, HostKeyPrompt, KeyAlgorithm, KeyEntry, Snippet } from './types';
 
 let closeCurrent: (() => void) | null = null;
 
 /** Show `content` in the modal layer. Returns a function that closes it. Esc and a click outside close it too. */
-function open(content: HTMLElement, onDismiss: () => void): () => void {
+function open(content: HTMLElement, onDismiss: () => void, wide = false): () => void {
   closeCurrent?.();
   const layer = $('#modal');
-  const card = h('div', { class: 'card', role: 'dialog', 'aria-modal': 'true' }, content);
+  const card = h('div', { class: wide ? 'card card-wide' : 'card', role: 'dialog', 'aria-modal': 'true' }, content);
   layer.replaceChildren(card);
   layer.hidden = false;
   requestAnimationFrame(() => layer.classList.add('in'));
@@ -39,7 +39,7 @@ function open(content: HTMLElement, onDismiss: () => void): () => void {
   document.addEventListener('keydown', onKey);
   layer.addEventListener('pointerdown', onOutside);
   closeCurrent = close;
-  queueMicrotask(() => card.querySelector<HTMLElement>('input:not([type=radio]), textarea, button.primary')?.focus());
+  queueMicrotask(() => card.querySelector<HTMLElement>('input:not([type=radio]), textarea, select, button.primary')?.focus());
   return close;
 }
 
@@ -74,7 +74,7 @@ const input = (props: Record<string, unknown>) => h('input', { autocomplete: 'of
 
 // ---- host ------------------------------------------------------------------------------------
 
-export function hostDialog(existing?: Host): Promise<Partial<Host> | null> {
+export function hostDialog(existing?: Host, keys: KeyEntry[] = []): Promise<Partial<Host> | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: Partial<Host> | null) => {
@@ -90,10 +90,45 @@ export function hostDialog(existing?: Host): Promise<Partial<Host> | null> {
     const keyPath = input({ value: existing?.keyPath ?? '', placeholder: '~/.ssh/id_ed25519' }) as HTMLInputElement;
     let auth: AuthKind = existing?.auth ?? 'password';
 
-    const keyField = field('Private key file', keyPath, 'Leave empty to paste a key each time. The key is never copied or saved, only its path.');
+    const matchedKey = existing?.keyPath ? keys.find((k) => k.path === existing.keyPath) : undefined;
+    const keySelect = h(
+      'select',
+      {
+        class: 'select',
+        onchange: () => {
+          const val = keySelect.value;
+          if (val === '__custom__') {
+            keyPath.focus();
+          } else if (val === '__paste__') {
+            keyPath.value = '';
+          } else {
+            keyPath.value = val;
+          }
+          sync();
+        },
+      },
+      h('option', { value: '__custom__', text: keys.length ? 'Custom key path...' : 'No Keychain keys yet (enter path below)' }),
+      ...keys.map((k) =>
+        h('option', {
+          value: k.path,
+          text: `${k.name} (${keyShortType(k.keyType)}${k.encrypted ? ', locked' : ''})`,
+        }),
+      ),
+      h('option', { value: '__paste__', text: 'Paste key when connecting' }),
+    ) as HTMLSelectElement;
+    if (matchedKey) keySelect.value = matchedKey.path;
+    else if (existing && existing.auth === 'key' && !existing.keyPath) keySelect.value = '__paste__';
+    else keySelect.value = '__custom__';
+
+    const keychainField = field('Keychain key', keySelect, 'Pick a saved key from Keychain, or specify any file path below.');
+    const keyField = field('Private key file', keyPath, 'Leave empty to paste a key each time. Only the path is stored in hosts.');
     const radio = (value: AuthKind, label: string) =>
       h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'auth', value, checked: auth === value, onchange: () => { auth = value; sync(); } }), h('span', { text: label }));
-    const sync = () => (keyField.hidden = auth !== 'key');
+    const sync = () => {
+      const isKey = auth === 'key';
+      keychainField.hidden = !isKey || keys.length === 0;
+      keyField.hidden = !isKey || (keys.length > 0 && keySelect.value === '__paste__');
+    };
     const error = h('p', { class: 'error', role: 'alert', hidden: true });
 
     const save = h('button', { type: 'submit', class: 'primary', text: existing ? 'Save' : 'Add host' });
@@ -105,6 +140,7 @@ export function hostDialog(existing?: Host): Promise<Partial<Host> | null> {
         h('div', { class: 'row' }, field('Address', address), field('Port', port)),
         field('User', user),
         h('div', { class: 'field' }, h('span', { class: 'label', text: 'Sign in with' }), h('div', { class: 'choices' }, radio('password', 'Password'), radio('key', 'Private key'))),
+        keychainField,
         keyField,
         h('p', { class: 'note', text: 'Passwords are asked for when you connect and are never stored.' }),
       ],
@@ -114,7 +150,15 @@ export function hostDialog(existing?: Host): Promise<Partial<Host> | null> {
         if (!address.value.trim()) return show('Enter the server address.');
         if (!Number.isInteger(p) || p < 1 || p > 65535) return show('Port must be a number from 1 to 65535.');
         if (!user.value.trim()) return show('Enter the user name.');
-        finish({ ...(existing ? { id: existing.id } : {}), name: name.value, host: address.value, port: p, username: user.value, auth, keyPath: auth === 'key' ? keyPath.value : null });
+        finish({
+          ...(existing ? { id: existing.id } : {}),
+          name: name.value,
+          host: address.value,
+          port: p,
+          username: user.value,
+          auth,
+          keyPath: auth === 'key' ? keyPath.value.trim() || null : null,
+        });
       },
     );
     const show = (m: string) => {
@@ -123,6 +167,222 @@ export function hostDialog(existing?: Host): Promise<Partial<Host> | null> {
     };
     sync();
     const close = open(form, () => finish(null));
+  });
+}
+
+// ---- keychain dialogs ------------------------------------------------------------------------
+
+export interface GenerateKeyInput {
+  name: string;
+  algorithm: KeyAlgorithm;
+  comment: string;
+  passphrase?: string;
+}
+
+export function generateKeyDialog(): Promise<GenerateKeyInput | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value: GenerateKeyInput | null) => {
+      if (done) return;
+      done = true;
+      close();
+      resolve(value);
+    };
+
+    const name = input({ placeholder: 'prod-server-key' }) as HTMLInputElement;
+    const algSelect = h(
+      'select',
+      { class: 'select' },
+      h('option', { value: 'ed25519', text: 'Ed25519 (recommended, fast)' }),
+      h('option', { value: 'ecdsa-p256', text: 'ECDSA P-256' }),
+      h('option', { value: 'ecdsa-p384', text: 'ECDSA P-384' }),
+      h('option', { value: 'rsa', text: 'RSA 3072-bit (legacy compatible)' }),
+    ) as HTMLSelectElement;
+    const comment = input({ placeholder: 'vpsgui-terminal' }) as HTMLInputElement;
+    const passphrase = input({ type: 'password', placeholder: 'Optional passphrase' }) as HTMLInputElement;
+    const confirm = input({ type: 'password', placeholder: 'Confirm passphrase' }) as HTMLInputElement;
+    const error = h('p', { class: 'error', role: 'alert', hidden: true });
+    const show = (m: string) => {
+      error.textContent = m;
+      error.hidden = false;
+    };
+
+    const btn = h('button', { type: 'submit', class: 'primary' }, icon('generate', 14), 'Generate key');
+    const form = formCard(
+      'Generate SSH keypair',
+      [
+        error,
+        field('Key name', name, 'Shown in your Keychain and Host picker.'),
+        field('Algorithm', algSelect),
+        field('Comment', comment, 'Appended to the OpenSSH public key line. Optional.'),
+        field('Passphrase', passphrase, 'Encrypts the private key on disk. Leave blank for passwordless key.'),
+        field('Confirm passphrase', confirm),
+      ],
+      actions('Cancel', btn, () => finish(null)),
+      () => {
+        if (!name.value.trim()) return show('Give the key a name.');
+        if (passphrase.value && passphrase.value !== confirm.value) return show('Passphrases do not match.');
+        finish({
+          name: name.value.trim(),
+          algorithm: algSelect.value as KeyAlgorithm,
+          comment: comment.value.trim(),
+          passphrase: passphrase.value || undefined,
+        });
+      },
+    );
+    const close = open(form, () => finish(null));
+  });
+}
+
+export type AddKeyInput =
+  | { mode: 'path'; name: string; path: string; passphrase?: string }
+  | { mode: 'pem'; name: string; pem: string; passphrase?: string };
+
+export function addKeyDialog(): Promise<AddKeyInput | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value: AddKeyInput | null) => {
+      if (done) return;
+      done = true;
+      close();
+      resolve(value);
+    };
+
+    let mode: 'path' | 'pem' = 'path';
+    const name = input({ placeholder: 'My workstation key' }) as HTMLInputElement;
+    const pathInput = input({ placeholder: '~/.ssh/id_ed25519' }) as HTMLInputElement;
+    const pemInput = h('textarea', {
+      rows: 6,
+      placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----',
+      spellcheck: 'false',
+      autocapitalize: 'off',
+    }) as HTMLTextAreaElement;
+    const passphrase = input({ type: 'password', placeholder: 'Only needed for encrypted legacy PEM keys' }) as HTMLInputElement;
+
+    const pathField = field('Private key file path', pathInput, 'References the file in place without copying it.');
+    const pemField = field('Private key PEM', pemInput, 'Saved with 0600 permissions inside the app keys directory.');
+    const error = h('p', { class: 'error', role: 'alert', hidden: true });
+    const show = (m: string) => {
+      error.textContent = m;
+      error.hidden = false;
+    };
+
+    const radio = (val: 'path' | 'pem', label: string) =>
+      h(
+        'label',
+        { class: 'choice' },
+        h('input', {
+          type: 'radio',
+          name: 'keymode',
+          value: val,
+          checked: mode === val,
+          onchange: () => {
+            mode = val;
+            sync();
+          },
+        }),
+        h('span', { text: label }),
+      );
+    const sync = () => {
+      pathField.hidden = mode !== 'path';
+      pemField.hidden = mode !== 'pem';
+    };
+
+    const btn = h('button', { type: 'submit', class: 'primary', text: 'Add to Keychain' });
+    const form = formCard(
+      'Add SSH key',
+      [
+        error,
+        field('Name', name, 'Optional.'),
+        h('div', { class: 'field' }, h('span', { class: 'label', text: 'Source' }), h('div', { class: 'choices' }, radio('path', 'File path'), radio('pem', 'Paste private key'))),
+        pathField,
+        pemField,
+        field('Passphrase (optional)', passphrase),
+      ],
+      actions('Cancel', btn, () => finish(null)),
+      () => {
+        if (mode === 'path') {
+          if (!pathInput.value.trim()) return show('Enter the path to the private key file.');
+          finish({ mode: 'path', name: name.value.trim(), path: pathInput.value.trim(), passphrase: passphrase.value || undefined });
+        } else {
+          if (!pemInput.value.trim()) return show('Paste the private key PEM.');
+          finish({ mode: 'pem', name: name.value.trim(), pem: pemInput.value.trim(), passphrase: passphrase.value || undefined });
+        }
+      },
+    );
+    sync();
+    const close = open(form, () => finish(null));
+  });
+}
+
+export function keyDetailDialog(key: KeyEntry, freshlyGenerated = false): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      close();
+      resolve();
+    };
+
+    const pubArea = h('textarea', { rows: 3, readonly: true, class: 'mono' }) as HTMLTextAreaElement;
+    pubArea.value = key.publicKey;
+    const cmdText = authorizedKeysCommand(key.publicKey);
+    const cmdArea = h('textarea', { rows: 3, readonly: true, class: 'mono' }) as HTMLTextAreaElement;
+    cmdArea.value = cmdText;
+
+    const copyPub = h(
+      'button',
+      {
+        type: 'button',
+        class: 'copybtn',
+        onclick: async () => {
+          if (await copyText(key.publicKey)) toast('Public key copied.');
+        },
+      },
+      icon('copy', 14),
+      'Copy public key',
+    );
+
+    const copyCmd = h(
+      'button',
+      {
+        type: 'button',
+        class: 'copybtn',
+        onclick: async () => {
+          if (await copyText(cmdText)) toast('Install command copied.');
+        },
+      },
+      icon('copy', 14),
+      'Copy install command',
+    );
+
+    const doneBtn = h('button', { type: 'submit', class: 'primary', text: 'Done' });
+    const form = formCard(
+      freshlyGenerated ? `Key generated: ${key.name}` : key.name,
+      [
+        freshlyGenerated
+          ? h('p', { class: 'note', text: 'Private key saved securely with 0600 permissions. Copy the public key below to your server.' })
+          : null,
+        h(
+          'dl',
+          { class: 'facts' },
+          h('dt', { text: 'Type & Protection' }),
+          h('dd', { class: 'mono', text: `${key.keyType}${key.encrypted ? ' · passphrase protected' : ' · no passphrase'}` }),
+          h('dt', { text: 'SHA-256 Fingerprint', style: 'margin-top:8px' }),
+          h('dd', { class: 'mono', text: key.fingerprint }),
+          h('dt', { text: 'Private Key Path', style: 'margin-top:8px' }),
+          h('dd', { class: 'mono', text: key.path }),
+        ),
+        field('Public key (OpenSSH)', pubArea),
+        h('div', { class: 'inline-acts' }, copyPub),
+        field('Authorize on a Linux server', cmdArea, 'Run this on the remote host to trust this key.'),
+        h('div', { class: 'inline-acts' }, copyCmd),
+      ].filter(Boolean) as HTMLElement[],
+      h('div', { class: 'actions' }, doneBtn),
+      finish,
+    );
+    const close = open(form, finish, true);
   });
 }
 
@@ -240,6 +500,44 @@ export function snippetDialog(existing?: Snippet): Promise<Partial<Snippet> | nu
           return;
         }
         finish({ ...(existing ? { id: existing.id } : {}), name: name.value, command: command.value });
+      },
+    );
+    const close = open(form, () => finish(null));
+  });
+}
+
+// ---- generic text prompt (SFTP mkdir / rename) -----------------------------------------------
+
+export function promptDialog(
+  title: string,
+  label: string,
+  initial: string,
+  confirmLabel: string,
+  placeholder = '',
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value: string | null) => {
+      if (done) return;
+      done = true;
+      close();
+      resolve(value);
+    };
+    const textInput = input({ value: initial, placeholder }) as HTMLInputElement;
+    const error = h('p', { class: 'error', role: 'alert', hidden: true });
+    const go = h('button', { type: 'submit', class: 'primary', text: confirmLabel });
+    const form = formCard(
+      title,
+      [error, field(label, textInput)],
+      actions('Cancel', go, () => finish(null)),
+      () => {
+        const val = textInput.value.trim();
+        if (!val) {
+          error.textContent = 'Enter a value.';
+          error.hidden = false;
+          return;
+        }
+        finish(val);
       },
     );
     const close = open(form, () => finish(null));

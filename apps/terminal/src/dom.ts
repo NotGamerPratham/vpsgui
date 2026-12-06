@@ -1,25 +1,41 @@
 import {
   createElement,
+  ArrowLeftRight,
+  ArrowUp,
   Braces,
+  Check,
   Clock,
-  Download,
-  House,
+  Copy,
   CornerDownLeft,
+  Download,
+  Eye,
+  File,
+  Folder,
+  FolderPlus,
+  HardDrive,
+  House,
+  KeyRound,
+  Lock,
   Palette,
   PanelRight,
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Rocket,
   Search,
   Server,
+  Sparkles,
+  Terminal,
   Trash2,
   Unplug,
+  Upload,
   X,
 } from 'lucide';
 
 const ICONS = {
   hosts: Rocket,
+  keychain: KeyRound,
   snippets: Braces,
   history: Clock,
   themes: Palette,
@@ -35,6 +51,20 @@ const ICONS = {
   unplug: Unplug,
   home: House,
   download: Download,
+  upload: Upload,
+  sftp: ArrowLeftRight,
+  folder: Folder,
+  file: File,
+  folderPlus: FolderPlus,
+  refresh: RefreshCw,
+  copy: Copy,
+  check: Check,
+  arrowUp: ArrowUp,
+  hardDrive: HardDrive,
+  lock: Lock,
+  eye: Eye,
+  terminal: Terminal,
+  generate: Sparkles,
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -87,6 +117,22 @@ export function toast(message: string): void {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+/** Copy text to clipboard with a plain textarea fallback for restricted WebViews. */
+export async function copyText(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    const area = h('textarea', { style: 'position:fixed;opacity:0' }) as HTMLTextAreaElement;
+    area.value = value;
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  }
 }
 
 /** True on a small or slow device, so the app can skip what costs memory and battery. */

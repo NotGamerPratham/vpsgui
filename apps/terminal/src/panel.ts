@@ -1,15 +1,16 @@
-import type { Api } from './api';
-import { confirmDialog, hostDialog, snippetDialog } from './dialogs';
-import { $, h, icon, toast, type IconName } from './dom';
-import { filterHosts, filterSnippets, hostLabel, recentHosts, snippetKeystrokes, timeAgo } from './logic';
+import { asConnectError, type Api } from './api';
+import { addKeyDialog, confirmDialog, generateKeyDialog, hostDialog, keyDetailDialog, snippetDialog } from './dialogs';
+import { $, copyText, h, icon, toast, type IconName } from './dom';
+import { filterHosts, filterKeys, filterSnippets, hostLabel, keyShortType, recentHosts, snippetKeystrokes, timeAgo } from './logic';
 import type { Sessions } from './session';
 import { THEMES } from './themes';
-import type { Host, Snippet } from './types';
+import type { Host, KeyEntry, Snippet } from './types';
 
-export type Tab = 'hosts' | 'snippets' | 'history' | 'themes';
+export type Tab = 'hosts' | 'keychain' | 'snippets' | 'history' | 'themes';
 
 const TABS: Array<{ id: Tab; icon: IconName; label: string }> = [
   { id: 'hosts', icon: 'hosts', label: 'Hosts' },
+  { id: 'keychain', icon: 'keychain', label: 'Keychain' },
   { id: 'snippets', icon: 'snippets', label: 'Snippets' },
   { id: 'history', icon: 'history', label: 'History' },
   { id: 'themes', icon: 'themes', label: 'Themes' },
@@ -20,16 +21,21 @@ interface Deps {
   sessions: Sessions;
   theme: () => string;
   setTheme: (id: string) => void;
-  /** A host was picked: the window should show the terminal. */
+  /** A host was picked for SSH terminal: the window should show the terminal. */
   onOpened?: () => void;
+  /** A host was picked for SFTP file transfer. */
+  onOpenSftp?: (host: Host) => void;
+  /** Called after hosts/keys/snippets mutated so sibling panel instances reload too. */
+  onDataChanged?: () => void;
 }
 
-/** The right-hand panel: hosts, snippets, history, themes. Small lists, so each view is simply redrawn. */
+/** The panel: hosts, keychain, snippets, history, themes. Small lists, so each view is simply redrawn. */
 export class Panel {
   private tab: Tab = 'hosts';
   private query = '';
   private searching = false;
   private hosts: Host[] = [];
+  private keys: KeyEntry[] = [];
   private snippets: Snippet[] = [];
   private readonly body = h('div', { class: 'body' });
   private readonly pill = h('i', { class: 'pill' });
@@ -39,7 +45,19 @@ export class Panel {
     this.bar.append(
       this.pill,
       ...TABS.map((t) =>
-        h('button', { type: 'button', role: 'tab', class: 'tabbtn', 'data-tab': t.id, 'aria-label': t.label, title: t.label, onclick: () => this.show(t.id) }, icon(t.icon, 17)),
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            class: 'tabbtn',
+            'data-tab': t.id,
+            'aria-label': t.label,
+            title: t.label,
+            onclick: () => this.show(t.id),
+          },
+          icon(t.icon, 17),
+        ),
       ),
     );
     this.root.append(this.bar, this.body);
@@ -47,8 +65,16 @@ export class Panel {
   }
 
   async load(): Promise<void> {
-    [this.hosts, this.snippets] = await Promise.all([this.d.api.hosts(), this.d.api.snippets()]);
+    [this.hosts, this.keys, this.snippets] = await Promise.all([
+      this.d.api.hosts(),
+      this.d.api.keys(),
+      this.d.api.snippets(),
+    ]);
     this.render();
+  }
+
+  getHosts(): Host[] {
+    return this.hosts;
   }
 
   show(tab: Tab): void {
@@ -67,10 +93,14 @@ export class Panel {
   private render(): void {
     const i = TABS.findIndex((t) => t.id === this.tab);
     this.pill.style.transform = `translateX(${i * 100}%)`;
-    for (const b of this.bar.querySelectorAll<HTMLElement>('.tabbtn')) b.setAttribute('aria-selected', String(b.dataset.tab === this.tab));
+    for (const b of this.bar.querySelectorAll<HTMLElement>('.tabbtn')) {
+      b.setAttribute('aria-selected', String(b.dataset.tab === this.tab));
+    }
 
     const view = h('div', { class: 'view', 'data-tab': this.tab });
-    if (this.tab === 'hosts' || this.tab === 'snippets') view.append(this.toolbar());
+    if (this.tab === 'hosts' || this.tab === 'keychain' || this.tab === 'snippets') {
+      view.append(this.toolbar());
+    }
     const list = h('div', { class: 'list', role: 'list' });
     const rows = this.rows();
     rows.forEach((r, n) => {
@@ -84,11 +114,12 @@ export class Panel {
   }
 
   private toolbar(): HTMLElement {
-    const isSnip = this.tab === 'snippets';
     if (this.searching) {
+      const placeholder =
+        this.tab === 'snippets' ? 'Search snippets' : this.tab === 'keychain' ? 'Search keys' : 'Search hosts';
       const field = h('input', {
         type: 'search',
-        placeholder: isSnip ? 'Search snippets' : 'Search hosts',
+        placeholder,
         value: this.query,
         autocomplete: 'off',
         spellcheck: 'false',
@@ -100,12 +131,39 @@ export class Panel {
           if (e.key === 'Escape') this.stopSearch();
         },
       });
-      return h('div', { class: 'toolbar search' }, icon('search', 15), field, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Close search', onclick: () => this.stopSearch() }, icon('close', 15)));
+      return h(
+        'div',
+        { class: 'toolbar search' },
+        icon('search', 15),
+        field,
+        h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Close search', onclick: () => this.stopSearch() }, icon('close', 15)),
+      );
     }
+
+    if (this.tab === 'keychain') {
+      return h(
+        'div',
+        { class: 'toolbar' },
+        h(
+          'div',
+          { class: 'toolbar-group' },
+          h('button', { type: 'button', class: 'newbtn accent', 'data-act': 'generate-key' }, icon('generate', 14), 'Generate'),
+          h('button', { type: 'button', class: 'newbtn', 'data-act': 'add-key' }, icon('plus', 15), 'Add Key'),
+        ),
+        h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Search', onclick: () => ((this.searching = true), this.render()) }, icon('search', 16)),
+      );
+    }
+
+    const isSnip = this.tab === 'snippets';
     return h(
       'div',
       { class: 'toolbar' },
-      h('button', { type: 'button', class: 'newbtn', 'data-act': isSnip ? 'new-snippet' : 'new-host' }, icon(isSnip ? 'snippets' : 'plus', 15), isSnip ? 'New Snippet' : 'New Host'),
+      h(
+        'button',
+        { type: 'button', class: 'newbtn', 'data-act': isSnip ? 'new-snippet' : 'new-host' },
+        icon(isSnip ? 'snippets' : 'plus', 15),
+        isSnip ? 'New Snippet' : 'New Host',
+      ),
       h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Search', onclick: () => ((this.searching = true), this.render()) }, icon('search', 16)),
     );
   }
@@ -127,13 +185,21 @@ export class Panel {
 
   private emptyText(): string {
     if (this.query) return 'Nothing matches.';
-    return { hosts: 'No hosts yet. Add one to connect.', snippets: 'No snippets yet.', history: 'Hosts you connect to show up here.', themes: '' }[this.tab];
+    return {
+      hosts: 'No hosts yet. Add one to connect via SSH or SFTP.',
+      keychain: 'No SSH keys yet. Generate a new keypair or add an existing key.',
+      snippets: 'No snippets yet.',
+      history: 'Hosts you connect to show up here.',
+      themes: '',
+    }[this.tab];
   }
 
   private rows(): HTMLElement[] {
     switch (this.tab) {
       case 'hosts':
         return filterHosts(this.hosts, this.query).map((x) => this.hostRow(x, false));
+      case 'keychain':
+        return filterKeys(this.keys, this.query).map((k) => this.keyRow(k));
       case 'snippets':
         return filterSnippets(this.snippets, this.query).map((s) => this.snippetRow(s));
       case 'history':
@@ -157,14 +223,36 @@ export class Panel {
       { class: 'row', role: 'listitem', tabindex: '0', 'data-act': 'connect', 'data-id': x.id },
       h('span', { class: 'head' }, live ? h('i', { class: 'live', title: 'Connected' }) : icon('server', 14), h('span', { class: 'name', text: x.name })),
       h('span', { class: 'sub', text: history && x.lastConnected ? `${hostLabel(x)}  ·  ${timeAgo(x.lastConnected)}` : hostLabel(x) }),
-      history
-        ? null
-        : h(
-            'span',
-            { class: 'acts' },
-            h('button', { type: 'button', class: 'iconbtn', 'data-act': 'edit-host', 'aria-label': `Edit ${x.name}` }, icon('edit', 14)),
-            h('button', { type: 'button', class: 'iconbtn', 'data-act': 'delete-host', 'aria-label': `Delete ${x.name}` }, icon('trash', 14)),
-          ),
+      h(
+        'span',
+        { class: 'acts' },
+        h('button', { type: 'button', class: 'iconbtn sftp-act', 'data-act': 'open-sftp', 'aria-label': `Open SFTP for ${x.name}`, title: 'SFTP files' }, icon('sftp', 14)),
+        history ? null : h('button', { type: 'button', class: 'iconbtn', 'data-act': 'edit-host', 'aria-label': `Edit ${x.name}`, title: 'Edit host' }, icon('edit', 14)),
+        history ? null : h('button', { type: 'button', class: 'iconbtn', 'data-act': 'delete-host', 'aria-label': `Delete ${x.name}`, title: 'Delete host' }, icon('trash', 14)),
+      ),
+    );
+  }
+
+  private keyRow(k: KeyEntry): HTMLElement {
+    return h(
+      'div',
+      { class: 'row', role: 'listitem', tabindex: '0', 'data-act': 'inspect-key', 'data-id': k.id, title: k.fingerprint },
+      h(
+        'span',
+        { class: 'head' },
+        icon('keychain', 14),
+        h('span', { class: 'name', text: k.name }),
+        h('span', { class: 'badge', text: keyShortType(k.keyType) }),
+        k.encrypted ? h('span', { class: 'lock-badge', title: 'Passphrase protected' }, icon('lock', 11)) : null,
+      ),
+      h('span', { class: 'sub mono', text: k.fingerprint }),
+      h(
+        'span',
+        { class: 'acts' },
+        h('button', { type: 'button', class: 'iconbtn run', 'data-act': 'copy-pubkey', 'aria-label': `Copy public key for ${k.name}`, title: 'Copy public key' }, icon('copy', 14)),
+        h('button', { type: 'button', class: 'iconbtn', 'data-act': 'inspect-key', 'aria-label': `View ${k.name}`, title: 'View details' }, icon('eye', 14)),
+        h('button', { type: 'button', class: 'iconbtn', 'data-act': 'delete-key', 'aria-label': `Delete ${k.name}`, title: 'Delete key' }, icon('trash', 14)),
+      ),
     );
   }
 
@@ -184,91 +272,149 @@ export class Panel {
     );
   }
 
+  private async notifyChanged(): Promise<void> {
+    await this.load();
+    this.d.onDataChanged?.();
+  }
+
   private async onClick(e: Event): Promise<void> {
     const target = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
     if (!target) return;
     const act = target.dataset.act;
     const id = target.closest<HTMLElement>('[data-id]')?.dataset.id ?? '';
     const host = this.hosts.find((x) => x.id === id);
+    const key = this.keys.find((x) => x.id === id);
     const snippet = this.snippets.find((x) => x.id === id);
 
-    switch (act) {
-      case 'new-host': {
-        const v = await hostDialog();
-        if (v) {
-          await this.d.api.saveHost(v);
-          await this.load();
+    try {
+      switch (act) {
+        case 'new-host': {
+          const v = await hostDialog(undefined, this.keys);
+          if (v) {
+            await this.d.api.saveHost(v);
+            await this.notifyChanged();
+          }
+          break;
         }
-        break;
+        case 'edit-host': {
+          if (!host) break;
+          const v = await hostDialog(host, this.keys);
+          if (v) {
+            await this.d.api.saveHost(v);
+            await this.notifyChanged();
+          }
+          break;
+        }
+        case 'delete-host': {
+          if (host && (await confirmDialog(`Delete ${host.name}?`, 'The saved host is removed. Nothing changes on the server.', 'Delete'))) {
+            await this.d.api.deleteHost(host.id);
+            await this.notifyChanged();
+          }
+          break;
+        }
+        case 'connect':
+          if (host) {
+            this.d.onOpened?.();
+            void this.d.sessions.open(host).then(() => this.refresh());
+          }
+          document.body.classList.remove('panel-open');
+          break;
+        case 'open-sftp':
+          if (host) {
+            document.body.classList.remove('panel-open');
+            this.d.onOpenSftp?.(host);
+          }
+          break;
+        case 'generate-key': {
+          const input = await generateKeyDialog();
+          if (input) {
+            toast('Generating keypair...');
+            const created = await this.d.api.generateKey(input.name, input.algorithm, input.comment, input.passphrase);
+            await this.notifyChanged();
+            await keyDetailDialog(created, true);
+          }
+          break;
+        }
+        case 'add-key': {
+          const input = await addKeyDialog();
+          if (input) {
+            const added =
+              input.mode === 'path'
+                ? await this.d.api.addKeyPath(input.name, input.path, input.passphrase)
+                : await this.d.api.importKeyPem(input.name, input.pem, input.passphrase);
+            await this.notifyChanged();
+            toast(`Added "${added.name}" to Keychain.`);
+          }
+          break;
+        }
+        case 'copy-pubkey': {
+          if (key && (await copyText(key.publicKey))) {
+            toast(`Copied public key for ${key.name}.`);
+          }
+          break;
+        }
+        case 'inspect-key': {
+          if (key) await keyDetailDialog(key, false);
+          break;
+        }
+        case 'delete-key': {
+          if (!key) break;
+          const detail = key.managed
+            ? 'This key was created or imported by VPSGUI Terminal. Removing it permanently deletes its private key file from the app keys folder.'
+            : 'This removes the entry from Keychain. The key file on your disk will not be deleted.';
+          if (await confirmDialog(`Remove "${key.name}"?`, detail, 'Remove')) {
+            await this.d.api.deleteKey(key.id);
+            await this.notifyChanged();
+            toast(`Removed "${key.name}".`);
+          }
+          break;
+        }
+        case 'new-snippet': {
+          const v = await snippetDialog();
+          if (v) {
+            await this.d.api.saveSnippet(v);
+            await this.notifyChanged();
+          }
+          break;
+        }
+        case 'edit-snippet': {
+          if (!snippet) break;
+          const v = await snippetDialog(snippet);
+          if (v) {
+            await this.d.api.saveSnippet(v);
+            await this.notifyChanged();
+          }
+          break;
+        }
+        case 'delete-snippet': {
+          if (snippet && (await confirmDialog(`Delete ${snippet.name}?`, 'The snippet is removed.', 'Delete'))) {
+            await this.d.api.deleteSnippet(snippet.id);
+            await this.notifyChanged();
+          }
+          break;
+        }
+        case 'insert':
+        case 'run': {
+          if (!snippet) break;
+          const run = act === 'run';
+          if (this.d.sessions.send(snippetKeystrokes(snippet.command, run))) {
+            const row = target.closest<HTMLElement>('.row');
+            row?.classList.remove('sent');
+            void row?.offsetWidth;
+            row?.classList.add('sent');
+            if (matchMedia('(max-width: 820px)').matches) document.body.classList.remove('panel-open');
+          } else {
+            toast('Connect to a host first.');
+          }
+          break;
+        }
+        case 'theme':
+          this.d.setTheme(id);
+          this.render();
+          break;
       }
-      case 'edit-host': {
-        if (!host) break;
-        const v = await hostDialog(host);
-        if (v) {
-          await this.d.api.saveHost(v);
-          await this.load();
-        }
-        break;
-      }
-      case 'delete-host': {
-        if (host && (await confirmDialog(`Delete ${host.name}?`, 'The saved host is removed. Nothing changes on the server.', 'Delete'))) {
-          await this.d.api.deleteHost(host.id);
-          await this.load();
-        }
-        break;
-      }
-      case 'connect':
-        if (host) {
-          this.d.onOpened?.();
-          void this.d.sessions.open(host).then(() => this.refresh());
-        }
-        document.body.classList.remove('panel-open');
-        break;
-      case 'new-snippet': {
-        const v = await snippetDialog();
-        if (v) {
-          await this.d.api.saveSnippet(v);
-          await this.load();
-        }
-        break;
-      }
-      case 'edit-snippet': {
-        if (!snippet) break;
-        const v = await snippetDialog(snippet);
-        if (v) {
-          await this.d.api.saveSnippet(v);
-          await this.load();
-        }
-        break;
-      }
-      case 'delete-snippet': {
-        if (snippet && (await confirmDialog(`Delete ${snippet.name}?`, 'The snippet is removed.', 'Delete'))) {
-          await this.d.api.deleteSnippet(snippet.id);
-          await this.load();
-        }
-        break;
-      }
-      case 'insert':
-      case 'run': {
-        if (!snippet) break;
-        const run = act === 'run';
-        // Clicking the row types the command without Enter so it can be read first; the play
-        // button also presses Enter.
-        if (this.d.sessions.send(snippetKeystrokes(snippet.command, run))) {
-          const row = target.closest<HTMLElement>('.row');
-          row?.classList.remove('sent');
-          void row?.offsetWidth;
-          row?.classList.add('sent');
-          if (matchMedia('(max-width: 820px)').matches) document.body.classList.remove('panel-open');
-        } else {
-          toast('Connect to a host first.');
-        }
-        break;
-      }
-      case 'theme':
-        this.d.setTheme(id);
-        this.render();
-        break;
+    } catch (err) {
+      toast(asConnectError(err).message);
     }
   }
 }

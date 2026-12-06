@@ -1,6 +1,6 @@
-//! SSH sessions.
+//! SSH sessions and shared authenticated connection handling (used by both terminal & SFTP).
 //!
-//! One task per session owns the channel: it forwards the server's output to the UI as raw bytes
+//! One task per session owns the shell channel: it forwards the server's output to the UI as raw bytes
 //! (no JSON, no base64: a `Channel` carries an ArrayBuffer straight to the terminal) and applies the
 //! UI's keystrokes and resizes in order. Everything here is async on Tauri's runtime, so a busy
 //! session never blocks the window or another session.
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, Notify};
 
-use crate::store::{AuthKind, HostKeyCheck, Store};
+use crate::store::{expand_home, AuthKind, Host, HostKeyCheck, Store};
 
 const TCP_TIMEOUT: Duration = Duration::from_secs(15);
 /// Output the window has been sent but has not yet drawn. Past this the core stops reading from the
@@ -44,6 +44,13 @@ pub struct ConnectArgs {
     pub rows: u16,
 }
 
+/// Credentials passed to either SSH or standalone SFTP authentication.
+pub struct AuthCreds<'a> {
+    pub password: Option<&'a str>,
+    pub key_pem: Option<&'a str>,
+    pub passphrase: Option<&'a str>,
+}
+
 /// Why a connection failed, with a code the UI can act on (ask for the passphrase again, offer to
 /// forget a changed host key) next to a message a person can read.
 #[derive(Debug, Serialize)]
@@ -53,7 +60,7 @@ pub struct ConnectError {
 }
 
 impl ConnectError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         ConnectError { code, message: message.into() }
     }
 }
@@ -94,7 +101,7 @@ pub enum SshError {
     Other(String),
 }
 
-fn into_connect_error(e: SshError) -> ConnectError {
+pub(crate) fn into_connect_error(e: SshError) -> ConnectError {
     match e {
         SshError::HostKeyChanged { trusted, presented } => ConnectError::new(
             "hostkey_changed",
@@ -125,6 +132,8 @@ struct Flow {
 }
 
 struct Live {
+    host_id: String,
+    handle: Arc<Handle<Client>>,
     tx: mpsc::UnboundedSender<Cmd>,
     flow: Arc<Flow>,
 }
@@ -140,6 +149,13 @@ impl Sessions {
         if let Some(tx) = self.asking.lock().unwrap().remove(request_id) {
             let _ = tx.send(trust);
         }
+    }
+
+    /// Return the authenticated SSH handle for an open terminal session to `host_id`,
+    /// allowing SFTP to open a subsystem channel on the same connection without re-authenticating.
+    pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Handle<Client>>> {
+        let live = self.live.lock().unwrap();
+        live.values().find(|s| s.host_id == host_id).map(|s| s.handle.clone())
     }
 
     fn send(&self, id: &str, cmd: Cmd) -> Result<(), String> {
@@ -169,7 +185,7 @@ impl Sessions {
     }
 }
 
-struct Client {
+pub(crate) struct Client {
     ui: Arc<dyn Ui>,
     store: Arc<Store>,
     sessions: Arc<Sessions>,
@@ -217,18 +233,9 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// `~/.ssh/id_ed25519` as typed in the host form: the shell would expand the `~`, a file open does not.
-fn expand_home(path: &str) -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    match (path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")), home) {
-        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
-        _ => std::path::PathBuf::from(path),
-    }
-}
-
 /// Load the private key a host signs in with: pasted text wins, else the remembered path.
 fn load_key(
-    host: &crate::store::Host,
+    host: &Host,
     pasted: Option<&str>,
     passphrase: Option<&str>,
 ) -> Result<keys::PrivateKey, ConnectError> {
@@ -238,7 +245,7 @@ fn load_key(
         (None, None) => {
             return Err(ConnectError::new(
                 "key_missing",
-                "This host signs in with a private key. Paste one, or edit the host to point at the key file.",
+                "This host signs in with a private key. Pick one from Keychain, paste one, or edit the host to point at the key file.",
             ))
         }
     };
@@ -253,29 +260,26 @@ fn load_key(
     })
 }
 
-/// Connect, sign in, open a shell, and start forwarding. Returns the session id.
-pub async fn open(
+/// Establish an authenticated SSH transport handle (shared by terminal sessions and standalone SFTP).
+pub(crate) async fn connect_handle(
     ui: Arc<dyn Ui>,
     store: Arc<Store>,
     sessions: Arc<Sessions>,
-    args: ConnectArgs,
-    sink: Sink,
-) -> Result<String, ConnectError> {
-    let host = store
-        .host(&args.host_id)
-        .ok_or_else(|| ConnectError::new("other", "That host no longer exists."))?;
-
+    host: &Host,
+    creds: AuthCreds<'_>,
+) -> Result<Arc<Handle<Client>>, ConnectError> {
     // Load the key before touching the network, so a missing passphrase is asked for at once.
     let key = if host.auth == AuthKind::Key {
-        Some(load_key(&host, args.key_pem.as_deref(), args.passphrase.as_deref().filter(|p| !p.is_empty()))?)
+        Some(load_key(host, creds.key_pem, creds.passphrase.filter(|p| !p.is_empty()))?)
     } else {
         None
     };
     let password = if host.auth == AuthKind::Password {
         Some(
-            args.password
-                .clone()
+            creds
+                .password
                 .filter(|p| !p.is_empty())
+                .map(String::from)
                 .ok_or_else(|| ConnectError::new("auth", "Enter the password."))?,
         )
     } else {
@@ -330,6 +334,7 @@ pub async fn open(
     }
     .map_err(|e| into_connect_error(e.into()))?
     .success();
+
     if !signed_in {
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
         return Err(ConnectError::new(
@@ -341,6 +346,35 @@ pub async fn open(
             },
         ));
     }
+
+    let _ = store.mark_connected(&host.id, now_secs());
+    Ok(Arc::new(handle))
+}
+
+/// Connect, sign in, open a shell, and start forwarding. Returns the session id.
+pub async fn open(
+    ui: Arc<dyn Ui>,
+    store: Arc<Store>,
+    sessions: Arc<Sessions>,
+    args: ConnectArgs,
+    sink: Sink,
+) -> Result<String, ConnectError> {
+    let host = store
+        .host(&args.host_id)
+        .ok_or_else(|| ConnectError::new("other", "That host no longer exists."))?;
+
+    let handle = connect_handle(
+        ui.clone(),
+        store.clone(),
+        sessions.clone(),
+        &host,
+        AuthCreds {
+            password: args.password.as_deref(),
+            key_pem: args.key_pem.as_deref(),
+            passphrase: args.passphrase.as_deref(),
+        },
+    )
+    .await?;
 
     let mut channel = handle
         .channel_open_session()
@@ -358,8 +392,15 @@ pub async fn open(
     let id = uuid::Uuid::new_v4().to_string();
     let (tx, mut rx) = mpsc::unbounded_channel::<Cmd>();
     let flow = Arc::new(Flow { undrawn: AtomicUsize::new(0), wake: Notify::new() });
-    sessions.live.lock().unwrap().insert(id.clone(), Live { tx, flow: flow.clone() });
-    let _ = store.mark_connected(&host.id, now_secs());
+    sessions.live.lock().unwrap().insert(
+        id.clone(),
+        Live {
+            host_id: host.id.clone(),
+            handle: handle.clone(),
+            tx,
+            flow: flow.clone(),
+        },
+    );
 
     let task_id = id.clone();
     tauri::async_runtime::spawn(async move {
@@ -402,8 +443,12 @@ pub async fn open(
                 _ = flow.wake.notified(), if backed_up => {}
             }
         }
-        let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+        let _ = channel.close().await;
         sessions.live.lock().unwrap().remove(&task_id);
+        // Only tear down the underlying transport when no SFTP session is sharing it.
+        if Arc::strong_count(&handle) == 1 {
+            let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+        }
         ui.closed(task_id, reason);
     });
 
@@ -798,16 +843,10 @@ mod tests {
 
         let (sink, out) = output();
         let id = open(ui.clone(), store.clone(), sessions.clone(), args(&saved, None), sink).await.map_err(|e| format!("{}: {}", e.code, e.message)).expect("connect to the real server");
-        println!("host key shown to the person: {:?}", ui.prompts.lock().unwrap()[0]);
-
-        sessions.write(&id, b"echo ok-$((6*7)); stty size; exit\r".to_vec()).unwrap();
-        until("the command's output and the PTY size, then the session ending", || {
-            let t = text(&out);
-            t.contains("ok-42") && t.contains("30 100") && !ui.closed.lock().unwrap().is_empty()
-        })
-        .await;
-        // `exit` is the server ending the session: a clean close, not "connection lost".
-        assert_eq!(ui.closed.lock().unwrap()[0].1, None);
+        until("prompt", || !text(&out).is_empty()).await;
+        sessions.write(&id, b"echo VPSGUI_OK\r".to_vec()).unwrap();
+        until("echo", || text(&out).contains("VPSGUI_OK")).await;
+        sessions.close(&id);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

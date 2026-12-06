@@ -1,8 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyCtrl, installerUrl, isNewer, latestTerminalVersion, filterHosts, filterSnippets, hostLabel, recentHosts, snippetKeystrokes, timeAgo, toBytes } from '../src/logic';
+import {
+  applyCtrl,
+  authorizedKeysCommand,
+  filterHosts,
+  filterKeys,
+  filterSnippets,
+  filterVisibleEntries,
+  formatBytes,
+  formatMode,
+  hostLabel,
+  installerUrl,
+  isNewer,
+  joinRemotePath,
+  keyShortType,
+  latestTerminalVersion,
+  parentRemotePath,
+  recentHosts,
+  snippetKeystrokes,
+  timeAgo,
+  toBytes,
+} from '../src/logic';
 import { DEFAULT_THEME, THEMES, themeById } from '../src/themes';
-import type { Host, Snippet } from '../src/types';
+import type { Host, KeyEntry, Snippet } from '../src/types';
 
 const snip = (name: string, command: string): Snippet => ({ id: name, name, command });
 const host = (over: Partial<Host>): Host => ({ id: 'x', name: 'web', host: '203.0.113.7', port: 22, username: 'root', auth: 'password', ...over });
@@ -152,5 +172,69 @@ describe('updates', () => {
     expect(installerUrl('Mozilla/5.0 (X11; Linux x86_64)', '0.2.0')).toMatch(/_amd64\.AppImage$/);
     expect(installerUrl('Mozilla/5.0 (Macintosh; Intel Mac OS X)', '0.2.0')).toBe('https://github.com/NotGamerPratham/vpsgui/releases/tag/terminal-v0.2.0');
     expect(installerUrl('Mozilla/5.0 (Linux; Android 14)', '0.2.0')).toMatch(/\/tag\/terminal-v0\.2\.0$/);
+  });
+});
+
+describe('keychain helpers', () => {
+  const keys: KeyEntry[] = [
+    {
+      id: 'k1',
+      name: 'prod-box',
+      keyType: 'ssh-ed25519',
+      fingerprint: 'SHA256:abc123',
+      publicKey: 'ssh-ed25519 AAAA ops@prod',
+      path: '~/.ssh/id_ed25519',
+      encrypted: true,
+      managed: true,
+      createdAt: 1,
+    },
+    {
+      id: 'k2',
+      name: 'legacy-rsa',
+      keyType: 'ssh-rsa',
+      fingerprint: 'SHA256:xyz999',
+      publicKey: 'ssh-rsa BBBB ops@old',
+      path: '~/.ssh/id_rsa',
+      encrypted: false,
+      managed: false,
+      createdAt: 2,
+    },
+  ];
+
+  it('filters keys by name, type, fingerprint or path', () => {
+    expect(filterKeys(keys, 'ed25519').map((k) => k.id)).toEqual(['k1']);
+    expect(filterKeys(keys, 'xyz999').map((k) => k.id)).toEqual(['k2']);
+    expect(filterKeys(keys, 'prod').map((k) => k.id)).toEqual(['k1']);
+  });
+
+  it('abbreviates algorithm names and builds safe authorized_keys commands', () => {
+    expect(keyShortType('ssh-ed25519')).toBe('ed25519');
+    expect(keyShortType('ecdsa-sha2-nistp256')).toBe('ecdsa-256');
+    expect(keyShortType('ssh-rsa')).toBe('rsa');
+    expect(authorizedKeysCommand("ssh-ed25519 AAAA bob's-laptop")).toContain("bob'\\''s-laptop");
+  });
+});
+
+describe('SFTP path and formatting helpers', () => {
+  it('joins and navigates POSIX remote paths cleanly', () => {
+    expect(joinRemotePath('/', 'etc')).toBe('/etc');
+    expect(joinRemotePath('/var/www/', 'index.html')).toBe('/var/www/index.html');
+    expect(parentRemotePath('/var/www/html')).toBe('/var/www');
+    expect(parentRemotePath('/var')).toBe('/');
+    expect(parentRemotePath('/')).toBe('/');
+  });
+
+  it('formats sizes and POSIX permission bits', () => {
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(1536)).toBe('1.5 KB');
+    expect(formatBytes(15 * 1024 * 1024)).toBe('15 MB');
+    expect(formatMode(0o100644)).toBe('rw-r--r--');
+    expect(formatMode(0o040755)).toBe('rwxr-xr-x');
+  });
+
+  it('hides dotfiles unless requested', () => {
+    const entries = [{ name: '.env' }, { name: 'README.md' }, { name: '.ssh' }];
+    expect(filterVisibleEntries(entries, false).map((e) => e.name)).toEqual(['README.md']);
+    expect(filterVisibleEntries(entries, true).map((e) => e.name)).toEqual(['.env', 'README.md', '.ssh']);
   });
 });

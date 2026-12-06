@@ -11,7 +11,10 @@
       <section id="home" aria-label="Start">
         <header class="home-bar">
           <h1 class="home-title"><span class="who">vpsgui</span><span class="dollar">$</span> terminal</h1>
-          <button id="update" type="button" class="updatebtn"></button>
+          <div class="home-actions">
+            <button id="home-sftp" type="button" class="updatebtn"></button>
+            <button id="update" type="button" class="updatebtn"></button>
+          </div>
         </header>
         <div id="home-panel"></div>
         <div id="sponsor" class="sponsor"></div>
@@ -19,13 +22,15 @@
       <main id="stage">
         <div id="bar">
           <button id="homebtn" type="button" class="iconbtn" aria-label="Back to hosts" title="Hosts"></button>
+          <button id="term-sftp" type="button" class="iconbtn" aria-label="Open SFTP for active host" title="SFTP files"></button>
           <div id="tabs" hidden></div>
         </div>
         <div id="term"></div>
         <div id="keybar" hidden></div>
         <div id="sweep" aria-hidden="true"></div>
       </main>
-      <aside id="panel" aria-label="Hosts, snippets, history and themes"></aside>
+      <section id="sftp" aria-label="SFTP file transfer"></section>
+      <aside id="panel" aria-label="Hosts, keychain, snippets, history and themes"></aside>
       <button id="toggle" type="button" aria-label="Show or hide the panel"></button>
     </div>
     <div id="modal" hidden></div>

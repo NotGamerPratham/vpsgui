@@ -11,6 +11,20 @@ export interface Host {
   lastConnected?: number | null;
 }
 
+export type KeyAlgorithm = 'ed25519' | 'ecdsa-p256' | 'ecdsa-p384' | 'rsa';
+
+export interface KeyEntry {
+  id: string;
+  name: string;
+  keyType: string;
+  fingerprint: string;
+  publicKey: string;
+  path: string;
+  encrypted: boolean;
+  managed: boolean;
+  createdAt: number;
+}
+
 export interface Snippet {
   id: string;
   name: string;
@@ -34,6 +48,58 @@ export interface ConnectArgs {
   passphrase?: string;
   cols: number;
   rows: number;
+}
+
+export interface SftpConnectArgs {
+  hostId: string;
+  password?: string;
+  keyPem?: string;
+  passphrase?: string;
+}
+
+export interface SftpOpened {
+  id: string;
+  hostId: string;
+  cwd: string;
+}
+
+export interface RemoteEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  size: number;
+  modified?: number | null;
+  permissions?: number | null;
+}
+
+export interface RemoteListing {
+  cwd: string;
+  entries: RemoteEntry[];
+}
+
+export interface LocalEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  modified?: number | null;
+}
+
+export interface LocalListing {
+  cwd: string;
+  parent?: string | null;
+  entries: LocalEntry[];
+}
+
+export interface TransferProgress {
+  transferId: string;
+  direction: 'upload' | 'download';
+  name: string;
+  transferred: number;
+  total: number;
+  done: boolean;
+  error?: string | null;
 }
 
 export interface HostKeyPrompt {

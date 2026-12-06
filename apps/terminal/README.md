@@ -4,13 +4,15 @@ A small SSH terminal for your servers. One app for Windows, macOS, Linux, Androi
 
 - **Rust core.** The SSH connection, host-key trust and storage are Rust ([russh](https://github.com/Eugeny/russh), [Tauri 2](https://tauri.app)). The window is a thin terminal ([xterm.js](https://xtermjs.org)) that draws what arrives and sends what you type.
 - **Light.** It uses the system web view instead of bundling a browser, ships no framework, and keeps memory bounded (below). Measured on Windows 11, idle with a session open: the release executable is 4.7 MB, the Rust core holds about 5 MB, and the whole app including the system web view is about 225 MB of private memory (the web view is nearly all of it). It is built for small devices; it has not yet been run on a 1 GB phone, so that number is still to be measured.
-- **Quiet.** A black terminal and one side panel: Hosts, Snippets, History, Themes.
+- **Quiet.** A black terminal, a dual-pane SFTP browser, and one panel: Hosts, Keychain, Snippets, History, Themes.
 
 ## What it does
 
 | | |
 |---|---|
-| **Hosts** | Save servers; connect with a password or a private key. |
+| **Hosts** | Save servers; connect with a password or a private key from disk or the Keychain. |
+| **SFTP** | Dual-pane Local and Remote file browser over SSH (reusing an open terminal session when available), with upload/download progress, drag-and-drop uploads, mkdir, rename, and delete. |
+| **Keychain** | Add existing SSH keys by path, import PEM keys, or generate new Ed25519, ECDSA (P-256 / P-384), and RSA keypairs with optional passphrases; copy OpenSSH public keys and `authorized_keys` snippets. |
 | **Snippets** | Save commands. Click one to type it into the prompt (you press Enter); the play button also presses Enter. |
 | **History** | Servers you connected to recently. |
 | **Themes** | Obsidian (default), Dracula, Solarized Dark, Nord, Paper. Every theme meets WCAG AA contrast. |
@@ -66,7 +68,8 @@ CI (`.github/workflows/terminal-app.yml`) tests every change and builds the desk
 ```
 src/            the interface (TypeScript, no framework)
 src-tauri/src/
-  store.rs      hosts, snippets, theme, trusted host keys (atomic JSON)
+  store.rs      hosts, keychain metadata & managed key files, snippets, theme, trusted host keys
   ssh.rs        sessions, host-key verification, flow control (+ end-to-end tests)
+  sftp.rs       SFTP v3 file transfer client, handle reuse, local browsing (+ end-to-end tests)
   lib.rs        the commands the window may call
 ```

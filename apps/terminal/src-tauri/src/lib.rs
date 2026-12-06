@@ -1,23 +1,26 @@
-//! VPSGUI Terminal: an SSH terminal for your servers, on desktop and mobile.
+//! VPSGUI Terminal: an SSH terminal + SFTP file transfer client + SSH Keychain for desktop and mobile.
 //!
-//! The Rust side owns everything that matters (the SSH connection, host-key trust, what is saved);
-//! the window is a thin terminal that shows what arrives and sends what is typed.
+//! The Rust side owns everything that matters (the SSH/SFTP connections, host-key trust, keychain
+//! keypair files, and saved hosts/snippets); the window is a thin interface over Tauri IPC.
 
+mod sftp;
 mod ssh;
 mod store;
 
 use std::sync::Arc;
 
-use tauri::ipc::{Channel, InvokeResponseBody};
 use serde::Serialize;
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use sftp::{LocalListing, ProgressSink, RemoteListing, SftpConnectArgs, SftpOpened, SftpSessions};
 use ssh::{ConnectArgs, ConnectError, HostKeyPrompt, Sessions, Ui};
-use store::{Host, Settings, Snippet, Store};
+use store::{Host, KeyEntry, Settings, Snippet, Store};
 
 struct AppState {
     store: Arc<Store>,
     sessions: Arc<Sessions>,
+    sftp: Arc<SftpSessions>,
 }
 
 fn text<E: std::fmt::Display>(e: E) -> String {
@@ -44,6 +47,12 @@ impl Ui for WindowUi {
     }
 }
 
+fn progress_sink(app: AppHandle) -> ProgressSink {
+    Arc::new(move |p| {
+        let _ = app.emit("sftp-progress", p);
+    })
+}
+
 // ---- hosts -----------------------------------------------------------------------------------
 
 #[tauri::command]
@@ -65,6 +74,62 @@ fn delete_host(state: State<'_, AppState>, id: String) -> Result<(), String> {
 #[tauri::command]
 fn forget_host_key(state: State<'_, AppState>, host: String, port: u16) -> Result<(), String> {
     state.store.forget_host_key(&host, port).map_err(text)
+}
+
+// ---- keychain (SSH keys) ---------------------------------------------------------------------
+
+#[tauri::command]
+fn list_keys(state: State<'_, AppState>) -> Vec<KeyEntry> {
+    state.store.keys()
+}
+
+#[tauri::command]
+fn add_key_path(
+    state: State<'_, AppState>,
+    name: String,
+    path: String,
+    passphrase: Option<String>,
+) -> Result<KeyEntry, String> {
+    state
+        .store
+        .add_key_from_path(&name, &path, passphrase.as_deref())
+        .map_err(text)
+}
+
+#[tauri::command]
+fn import_key_pem(
+    state: State<'_, AppState>,
+    name: String,
+    pem: String,
+    passphrase: Option<String>,
+) -> Result<KeyEntry, String> {
+    state
+        .store
+        .import_key_pem(&name, &pem, passphrase.as_deref())
+        .map_err(text)
+}
+
+#[tauri::command]
+async fn generate_key(
+    state: State<'_, AppState>,
+    name: String,
+    algorithm: String,
+    comment: String,
+    passphrase: Option<String>,
+) -> Result<KeyEntry, String> {
+    // RSA generation can take a moment, so run off the UI thread.
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        store.generate_key(&name, &algorithm, &comment, passphrase.as_deref())
+    })
+    .await
+    .map_err(text)?
+    .map_err(text)
+}
+
+#[tauri::command]
+fn delete_key(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.store.delete_key(&id).map_err(text)
 }
 
 // ---- snippets and settings -------------------------------------------------------------------
@@ -94,7 +159,7 @@ fn set_theme(state: State<'_, AppState>, theme: String) -> Result<Settings, Stri
     state.store.set_theme(&theme).map_err(text)
 }
 
-// ---- sessions --------------------------------------------------------------------------------
+// ---- terminal sessions -----------------------------------------------------------------------
 
 #[tauri::command]
 async fn ssh_connect(
@@ -136,6 +201,117 @@ fn host_key_decision(state: State<'_, AppState>, request_id: String, trust: bool
     state.sessions.answer_host_key(&request_id, trust);
 }
 
+// ---- SFTP & local files ----------------------------------------------------------------------
+
+#[tauri::command]
+async fn sftp_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: SftpConnectArgs,
+) -> Result<SftpOpened, ConnectError> {
+    state
+        .sftp
+        .open(
+            Arc::new(WindowUi { app }),
+            state.store.clone(),
+            state.sessions.clone(),
+            args,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sftp_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.sftp.close(&id).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn sftp_list(state: State<'_, AppState>, id: String, path: String) -> Result<RemoteListing, String> {
+    state.sftp.list(&id, &path).await
+}
+
+#[tauri::command]
+async fn sftp_mkdir(state: State<'_, AppState>, id: String, path: String) -> Result<(), String> {
+    state.sftp.mkdir(&id, &path).await
+}
+
+#[tauri::command]
+async fn sftp_rename(
+    state: State<'_, AppState>,
+    id: String,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    state.sftp.rename(&id, &from, &to).await
+}
+
+#[tauri::command]
+async fn sftp_delete(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    state.sftp.delete(&id, &path, is_dir).await
+}
+
+#[tauri::command]
+async fn sftp_upload(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    local_path: String,
+    remote_dir: String,
+    transfer_id: String,
+) -> Result<String, String> {
+    state
+        .sftp
+        .upload(&id, &local_path, &remote_dir, &transfer_id, progress_sink(app))
+        .await
+}
+
+#[tauri::command]
+async fn sftp_upload_bytes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    remote_dir: String,
+    file_name: String,
+    bytes: Vec<u8>,
+    transfer_id: String,
+) -> Result<String, String> {
+    state
+        .sftp
+        .upload_bytes(&id, &remote_dir, &file_name, bytes, &transfer_id, progress_sink(app))
+        .await
+}
+
+#[tauri::command]
+async fn sftp_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    remote_path: String,
+    local_dir: String,
+    transfer_id: String,
+) -> Result<String, String> {
+    state
+        .sftp
+        .download(&id, &remote_path, &local_dir, &transfer_id, progress_sink(app))
+        .await
+}
+
+#[tauri::command]
+fn local_home() -> String {
+    sftp::local_home_dir()
+}
+
+#[tauri::command]
+fn local_list(path: String) -> Result<LocalListing, String> {
+    sftp::local_list_dir(&path)
+}
+
 /// Opens a link in the system browser. Only the sponsor's site and this project's GitHub pages are
 /// allowed, so a page loaded into the window cannot use this to open anything else.
 #[tauri::command]
@@ -163,7 +339,11 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let store = Arc::new(Store::new(dir)?);
-            app.manage(AppState { store, sessions: Arc::new(Sessions::default()) });
+            app.manage(AppState {
+                store,
+                sessions: Arc::new(Sessions::default()),
+                sftp: Arc::new(SftpSessions::default()),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -171,6 +351,11 @@ pub fn run() {
             save_host,
             delete_host,
             forget_host_key,
+            list_keys,
+            add_key_path,
+            import_key_pem,
+            generate_key,
+            delete_key,
             list_snippets,
             save_snippet,
             delete_snippet,
@@ -182,6 +367,17 @@ pub fn run() {
             ssh_resize,
             ssh_close,
             host_key_decision,
+            sftp_open,
+            sftp_close,
+            sftp_list,
+            sftp_mkdir,
+            sftp_rename,
+            sftp_delete,
+            sftp_upload,
+            sftp_upload_bytes,
+            sftp_download,
+            local_home,
+            local_list,
             open_link,
         ])
         .run(tauri::generate_context!())

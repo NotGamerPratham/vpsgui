@@ -1,17 +1,21 @@
-//! Everything the app remembers: hosts, snippets, the theme, and the SSH host keys it has trusted.
+//! Everything the app remembers: hosts, keychain SSH keys, snippets, the theme, and trusted host keys.
 //!
 //! Plain JSON files in the app's data directory, one per kind, written atomically (a temp file, then
 //! a rename) so a crash or a dead battery mid-write cannot leave a truncated file that loses a
 //! person's hosts. **No password or passphrase is ever stored**: they are asked for when connecting
-//! and live in memory only until the session is open. A private key is remembered by its path, never
-//! its contents.
+//! and live in memory only until the session is open. Keychain metadata (`keys.json`) never stores
+//! private key material — generated or imported keys live in mode-0600 files under `<data>/keys/`,
+//! and existing keys added by path stay untouched on disk.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use rand_core::OsRng;
+use russh::keys::{self, ssh_key::LineEnding, Algorithm, EcdsaCurve, HashAlg, PrivateKey, PublicKey};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,12 +34,29 @@ pub struct Host {
     pub port: u16,
     pub username: String,
     pub auth: AuthKind,
-    /// Where the private key lives, for `auth: key`. The key itself is never copied.
+    /// Where the private key lives, for `auth: key`. The key itself is never copied into `hosts.json`.
     #[serde(default)]
     pub key_path: Option<String>,
     /// Unix seconds of the last successful connection, for the History tab.
     #[serde(default)]
     pub last_connected: Option<u64>,
+}
+
+/// Metadata for an SSH key in the Keychain. Private key bytes never appear in `keys.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyEntry {
+    pub id: String,
+    pub name: String,
+    pub key_type: String,
+    pub fingerprint: String,
+    pub public_key: String,
+    /// Path to the private key file on disk (either user's path or `<app_data>/keys/<id>`).
+    pub path: String,
+    pub encrypted: bool,
+    /// True when VPSGUI Terminal created/owns the file under `<app_data>/keys/` and removes it on delete.
+    pub managed: bool,
+    pub created_at: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -84,6 +105,102 @@ pub enum StoreError {
     Invalid(String),
 }
 
+/// `~/.ssh/id_ed25519` as typed in forms: the shell would expand `~`, a file open does not.
+pub fn expand_home(path: &str) -> PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match (path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")), home) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(path),
+    }
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    let io = |source| StoreError::Io { path: path.display().to_string(), source };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(io)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(io)?;
+        f.write_all(bytes).map_err(io)?;
+        f.sync_all().map_err(io)?;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        let mut f = fs::File::create(path).map_err(io)?;
+        f.write_all(bytes).map_err(io)?;
+        f.sync_all().map_err(io)?;
+    }
+    Ok(())
+}
+
+/// Inspect a private key PEM (plus an optional companion `.pub` file for legacy encrypted PEMs)
+/// to extract its algorithm, SHA-256 fingerprint, OpenSSH public key line, and encryption state.
+fn inspect_private_key(
+    raw_pem: &str,
+    companion_pub: Option<&Path>,
+    passphrase: Option<&str>,
+) -> Result<(String, String, String, bool), StoreError> {
+    let pass = passphrase.filter(|p| !p.is_empty());
+
+    // OpenSSH format carries the public key unencrypted inside the envelope, so even an encrypted
+    // OpenSSH key can be added to the keychain without asking for its passphrase up front.
+    if let Ok(pk) = PrivateKey::from_openssh(raw_pem) {
+        let encrypted = pk.is_encrypted();
+        if let Some(p) = pass {
+            if encrypted {
+                keys::decode_secret_key(raw_pem, Some(p))
+                    .map_err(|e| StoreError::Invalid(format!("Could not unlock key with that passphrase ({e}).")))?;
+            }
+        }
+        let pub_key = pk.public_key();
+        let pub_line = pub_key.to_openssh().map_err(|e| StoreError::Invalid(e.to_string()))?;
+        let fp = pub_key.fingerprint(HashAlg::Sha256).to_string();
+        let kt = pub_key.algorithm().to_string();
+        return Ok((kt, fp, pub_line, encrypted));
+    }
+
+    // Fall back to russh's general PEM/PKCS8/PPK decoder.
+    match keys::decode_secret_key(raw_pem, pass) {
+        Ok(pk) => {
+            let encrypted = pass.is_some() && keys::decode_secret_key(raw_pem, None).is_err();
+            let pub_key = pk.public_key();
+            let pub_line = pub_key.to_openssh().map_err(|e| StoreError::Invalid(e.to_string()))?;
+            let fp = pub_key.fingerprint(HashAlg::Sha256).to_string();
+            let kt = pub_key.algorithm().to_string();
+            Ok((kt, fp, pub_line, encrypted))
+        }
+        Err(keys::Error::KeyIsEncrypted) => {
+            if let Some(pub_path) = companion_pub {
+                if let Ok(pub_raw) = fs::read_to_string(pub_path) {
+                    if let Ok(pub_key) = PublicKey::from_openssh(pub_raw.trim()) {
+                        let pub_line = pub_key.to_openssh().map_err(|e| StoreError::Invalid(e.to_string()))?;
+                        let fp = pub_key.fingerprint(HashAlg::Sha256).to_string();
+                        let kt = pub_key.algorithm().to_string();
+                        return Ok((kt, fp, pub_line, true));
+                    }
+                }
+            }
+            Err(StoreError::Invalid(
+                "This key is encrypted in legacy PEM format. Enter its passphrase to import it, or keep its .pub file alongside it.".into(),
+            ))
+        }
+        Err(e) => Err(StoreError::Invalid(format!("That does not look like a valid SSH private key ({e})."))),
+    }
+}
+
 /// Versions up to 0.1.0 seeded these six snippets on first launch. There are no default snippets any
 /// more, so a snippet that is still exactly one of them (same name and same command, so never one
 /// the person wrote or edited) is removed once on startup.
@@ -130,6 +247,10 @@ impl Store {
 
     fn path(&self, name: &str) -> PathBuf {
         self.dir.join(format!("{name}.json"))
+    }
+
+    fn keys_dir(&self) -> PathBuf {
+        self.dir.join("keys")
     }
 
     fn read<T: for<'de> Deserialize<'de> + Default>(&self, name: &str) -> T {
@@ -219,6 +340,209 @@ impl Store {
             self.write("hosts", &hosts)?;
         }
         Ok(())
+    }
+
+    // ---- keychain (SSH keys) -----------------------------------------------------------------
+
+    pub fn keys(&self) -> Vec<KeyEntry> {
+        self.read("keys")
+    }
+
+    /// Reference an existing private key file on disk without copying it.
+    pub fn add_key_from_path(
+        &self,
+        name: &str,
+        raw_path: &str,
+        passphrase: Option<&str>,
+    ) -> Result<KeyEntry, StoreError> {
+        let trimmed_path = raw_path.trim();
+        if trimmed_path.is_empty() {
+            return Err(StoreError::Invalid("Enter the path to the private key file.".into()));
+        }
+        let expanded = expand_home(trimmed_path);
+        let raw_pem = fs::read_to_string(&expanded).map_err(|e| {
+            StoreError::Invalid(format!("Could not read {}: {e}", expanded.display()))
+        })?;
+        let pub_candidate = PathBuf::from(format!("{}.pub", expanded.display()));
+        let (key_type, fingerprint, public_key, encrypted) =
+            inspect_private_key(&raw_pem, Some(&pub_candidate), passphrase)?;
+
+        let display_name = if name.trim().is_empty() {
+            expanded
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("SSH Key")
+                .to_string()
+        } else {
+            name.trim().to_string()
+        };
+
+        let entry = KeyEntry {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: display_name,
+            key_type,
+            fingerprint,
+            public_key,
+            path: trimmed_path.to_string(),
+            encrypted,
+            managed: false,
+            created_at: now_secs(),
+        };
+
+        let _guard = self.lock.lock().unwrap();
+        let mut all: Vec<KeyEntry> = self.read("keys");
+        all.insert(0, entry.clone());
+        self.write("keys", &all)?;
+        Ok(entry)
+    }
+
+    /// Import a pasted private key PEM into `<app_data>/keys/<id>` (mode 0600 on Unix)
+    /// and store only its metadata in `keys.json`.
+    pub fn import_key_pem(
+        &self,
+        name: &str,
+        pem: &str,
+        passphrase: Option<&str>,
+    ) -> Result<KeyEntry, StoreError> {
+        let trimmed_pem = pem.trim();
+        if trimmed_pem.is_empty() {
+            return Err(StoreError::Invalid("Paste the private key first.".into()));
+        }
+        let (key_type, fingerprint, public_key, encrypted) =
+            inspect_private_key(trimmed_pem, None, passphrase)?;
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let display_name = if name.trim().is_empty() {
+            format!("Imported {key_type}")
+        } else {
+            name.trim().to_string()
+        };
+
+        let key_file = self.keys_dir().join(&id);
+        let pub_file = self.keys_dir().join(format!("{id}.pub"));
+        let mut normalized = trimmed_pem.replace("\r\n", "\n");
+        if !normalized.ends_with('\n') {
+            normalized.push('\n');
+        }
+        write_private_file(&key_file, normalized.as_bytes())?;
+        let _ = fs::write(&pub_file, format!("{public_key}\n"));
+
+        let entry = KeyEntry {
+            id,
+            name: display_name,
+            key_type,
+            fingerprint,
+            public_key,
+            path: key_file.display().to_string(),
+            encrypted,
+            managed: true,
+            created_at: now_secs(),
+        };
+
+        let _guard = self.lock.lock().unwrap();
+        let mut all: Vec<KeyEntry> = self.read("keys");
+        all.insert(0, entry.clone());
+        self.write("keys", &all)?;
+        Ok(entry)
+    }
+
+    /// Generate a brand-new SSH keypair (`ed25519`, `ecdsa-p256`, `ecdsa-p384`, or `rsa`),
+    /// write the private key with 0600 permissions under `<app_data>/keys/`, and save its metadata.
+    pub fn generate_key(
+        &self,
+        name: &str,
+        algorithm: &str,
+        comment: &str,
+        passphrase: Option<&str>,
+    ) -> Result<KeyEntry, StoreError> {
+        let display_name = name.trim();
+        if display_name.is_empty() {
+            return Err(StoreError::Invalid("Give the new key a name.".into()));
+        }
+
+        let alg = match algorithm.trim().to_lowercase().as_str() {
+            "" | "ed25519" => Algorithm::Ed25519,
+            "ecdsa-p256" | "ecdsa" => Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 },
+            "ecdsa-p384" => Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 },
+            "rsa" => Algorithm::Rsa { hash: None },
+            other => {
+                return Err(StoreError::Invalid(format!(
+                    "Unsupported key algorithm '{other}'. Choose ed25519, ecdsa-p256, ecdsa-p384, or rsa."
+                )))
+            }
+        };
+
+        let mut key = PrivateKey::random(&mut OsRng, alg)
+            .map_err(|e| StoreError::Invalid(format!("Key generation failed: {e}")))?;
+
+        let comment_trimmed = comment.trim();
+        if !comment_trimmed.is_empty() {
+            key.set_comment(comment_trimmed);
+        } else {
+            key.set_comment(display_name);
+        }
+
+        let pub_key = key.public_key();
+        let public_key = pub_key.to_openssh().map_err(|e| StoreError::Invalid(e.to_string()))?;
+        let fingerprint = pub_key.fingerprint(HashAlg::Sha256).to_string();
+        let key_type = pub_key.algorithm().to_string();
+
+        let pass = passphrase.filter(|p| !p.is_empty());
+        let (pem, encrypted) = match pass {
+            Some(p) => {
+                let enc = key
+                    .encrypt(&mut OsRng, p)
+                    .map_err(|e| StoreError::Invalid(format!("Could not encrypt key: {e}")))?;
+                let pem = enc
+                    .to_openssh(LineEnding::LF)
+                    .map_err(|e| StoreError::Invalid(e.to_string()))?;
+                (pem, true)
+            }
+            None => {
+                let pem = key
+                    .to_openssh(LineEnding::LF)
+                    .map_err(|e| StoreError::Invalid(e.to_string()))?;
+                (pem, false)
+            }
+        };
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let key_file = self.keys_dir().join(&id);
+        let pub_file = self.keys_dir().join(format!("{id}.pub"));
+        write_private_file(&key_file, pem.as_bytes())?;
+        let _ = fs::write(&pub_file, format!("{public_key}\n"));
+
+        let entry = KeyEntry {
+            id,
+            name: display_name.to_string(),
+            key_type,
+            fingerprint,
+            public_key,
+            path: key_file.display().to_string(),
+            encrypted,
+            managed: true,
+            created_at: now_secs(),
+        };
+
+        let _guard = self.lock.lock().unwrap();
+        let mut all: Vec<KeyEntry> = self.read("keys");
+        all.insert(0, entry.clone());
+        self.write("keys", &all)?;
+        Ok(entry)
+    }
+
+    pub fn delete_key(&self, id: &str) -> Result<(), StoreError> {
+        let _guard = self.lock.lock().unwrap();
+        let mut all: Vec<KeyEntry> = self.read("keys");
+        if let Some(removed) = all.iter().find(|k| k.id == id).cloned() {
+            if removed.managed {
+                let p = PathBuf::from(&removed.path);
+                let _ = fs::remove_file(&p);
+                let _ = fs::remove_file(PathBuf::from(format!("{}.pub", removed.path)));
+            }
+        }
+        all.retain(|k| k.id != id);
+        self.write("keys", &all)
     }
 
     // ---- snippets ----------------------------------------------------------------------------
@@ -447,6 +771,58 @@ mod tests {
         assert!(text.contains("keyPath"));
         assert!(!text.to_lowercase().contains("password\":"));
         assert!(!text.contains("PRIVATE KEY"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn keychain_generates_adds_imports_and_deletes_safely() {
+        let (store, dir) = temp_store();
+
+        // 1. Generate an encrypted Ed25519 key and verify it unlocks with its passphrase.
+        let gen = store.generate_key("prod-ed25519", "ed25519", "ops@prod", Some("s3cret!")).unwrap();
+        assert_eq!(gen.key_type, "ssh-ed25519");
+        assert!(gen.fingerprint.starts_with("SHA256:"));
+        assert!(gen.public_key.starts_with("ssh-ed25519 ") && gen.public_key.ends_with("ops@prod"));
+        assert!(gen.encrypted);
+        assert!(gen.managed);
+        assert!(Path::new(&gen.path).exists());
+        assert!(Path::new(&format!("{}.pub", gen.path)).exists());
+        // Cannot unlock without passphrase, succeeds with the right one.
+        assert!(keys::load_secret_key(&gen.path, None).is_err());
+        assert!(keys::load_secret_key(&gen.path, Some("s3cret!")).is_ok());
+
+        // 2. keys.json never contains raw private key material.
+        let json = fs::read_to_string(dir.join("keys.json")).unwrap();
+        assert!(!json.contains("PRIVATE KEY"));
+
+        // 3. Add an external key file (unmanaged): deleting removes metadata ONLY, not the file.
+        let ext_path = dir.join("external_ecdsa");
+        let ext_key = PrivateKey::random(&mut OsRng, Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
+        fs::write(&ext_path, ext_key.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
+        let added = store.add_key_from_path("ext-key", &ext_path.display().to_string(), None).unwrap();
+        assert!(!added.managed);
+        assert!(!added.encrypted);
+        assert_eq!(added.key_type, "ecdsa-sha2-nistp256");
+
+        // 4. Import a pasted PEM (managed).
+        let raw_pem = ext_key.to_openssh(LineEnding::LF).unwrap().to_string();
+        let imported = store.import_key_pem("pasted", &raw_pem, None).unwrap();
+        assert!(imported.managed);
+        assert!(Path::new(&imported.path).exists());
+
+        assert_eq!(store.keys().len(), 3);
+
+        // Deleting external key leaves the file on disk intact.
+        store.delete_key(&added.id).unwrap();
+        assert!(ext_path.exists());
+
+        // Deleting managed keys removes their files from `<data>/keys/`.
+        store.delete_key(&gen.id).unwrap();
+        assert!(!Path::new(&gen.path).exists());
+        store.delete_key(&imported.id).unwrap();
+        assert!(!Path::new(&imported.path).exists());
+        assert!(store.keys().is_empty());
+
         fs::remove_dir_all(dir).ok();
     }
 }

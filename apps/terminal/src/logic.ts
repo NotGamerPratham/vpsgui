@@ -1,7 +1,7 @@
 /**
  * The parts of the app that are plain logic, kept apart from the DOM so they can be tested.
  */
-import type { Host, Snippet } from './types';
+import type { Host, KeyEntry, LocalEntry, RemoteEntry, Snippet } from './types';
 
 /** Snippets whose name or command contains every word typed, in any order, ignoring case. */
 export function filterSnippets(list: Snippet[], query: string): Snippet[] {
@@ -20,6 +20,32 @@ export function filterHosts(list: Host[], query: string): Host[] {
     const hay = `${h.name} ${h.username}@${h.host}:${h.port}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+export function filterKeys(list: KeyEntry[], query: string): KeyEntry[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return list;
+  return list.filter((k) => {
+    const hay = `${k.name} ${k.keyType} ${k.fingerprint} ${k.path}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** Short display label for an OpenSSH algorithm string. */
+export function keyShortType(keyType: string): string {
+  const lower = keyType.toLowerCase();
+  if (lower.includes('ed25519')) return 'ed25519';
+  if (lower.includes('nistp256')) return 'ecdsa-256';
+  if (lower.includes('nistp384')) return 'ecdsa-384';
+  if (lower.includes('nistp521')) return 'ecdsa-521';
+  if (lower.includes('rsa')) return 'rsa';
+  return keyType;
+}
+
+/** One-line shell snippet to authorize a public key on a Linux server. */
+export function authorizedKeysCommand(publicKey: string): string {
+  const safe = publicKey.trim().replace(/'/g, "'\\''");
+  return `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${safe}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`;
 }
 
 /**
@@ -67,6 +93,62 @@ export function applyCtrl(data: string): string {
 export function toBytes(text: string): number[] {
   return Array.from(new TextEncoder().encode(text));
 }
+
+// ---- SFTP path & formatting helpers ----------------------------------------------------------
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = bytes / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+
+export function formatMode(mode?: number | null): string {
+  if (typeof mode !== 'number') return '';
+  const bits = mode & 0o777;
+  const chars = [
+    bits & 0o400 ? 'r' : '-',
+    bits & 0o200 ? 'w' : '-',
+    bits & 0o100 ? 'x' : '-',
+    bits & 0o040 ? 'r' : '-',
+    bits & 0o020 ? 'w' : '-',
+    bits & 0o010 ? 'x' : '-',
+    bits & 0o004 ? 'r' : '-',
+    bits & 0o002 ? 'w' : '-',
+    bits & 0o001 ? 'x' : '-',
+  ];
+  return chars.join('');
+}
+
+export function joinRemotePath(dir: string, name: string): string {
+  const clean = name.replace(/^\/+/, '');
+  if (!dir || dir === '/') return `/${clean}`;
+  return `${dir.replace(/\/+$/, '')}/${clean}`;
+}
+
+export function parentRemotePath(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  if (!trimmed || trimmed === '/') return '/';
+  const idx = trimmed.lastIndexOf('/');
+  return idx <= 0 ? '/' : trimmed.slice(0, idx);
+}
+
+export function filterVisibleEntries<T extends { name: string }>(entries: T[], showHidden: boolean, query = ''): T[] {
+  const q = query.trim().toLowerCase();
+  return entries.filter((e) => {
+    if (!showHidden && e.name.startsWith('.')) return false;
+    if (q && !e.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+export type EntryLike = RemoteEntry | LocalEntry;
 
 // ---- updates ---------------------------------------------------------------------------------
 
