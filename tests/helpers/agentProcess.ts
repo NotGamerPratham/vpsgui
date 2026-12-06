@@ -61,12 +61,13 @@ export async function startAgent(opts: StartOptions): Promise<RunningAgent> {
   const deadline = Date.now() + 15000;
   for (;;) {
     try {
-      if ((await fetch(`${base}/api/v1/health`)).ok) break;
+      if ((await fetch(`${base}/api/v1/health`, { signal: AbortSignal.timeout(1000) })).ok) break;
     } catch {
       /* not listening yet */
     }
     if (Date.now() > deadline) {
       child.kill();
+      if (!opts.dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
       throw new Error(`agent on ${opts.port} did not start:\n${output}`);
     }
     await new Promise((r) => setTimeout(r, 100));
@@ -79,8 +80,10 @@ export async function startAgent(opts: StartOptions): Promise<RunningAgent> {
     root,
     usersDb,
     async stop() {
+      const exited = new Promise<void>((r) => child.once('exit', () => r()));
       child.kill();
-      await new Promise((r) => setTimeout(r, 100));
+      // The agent drains open requests for up to five seconds on shutdown; wait for it, not a guess.
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 7000))]);
       if (!opts.dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     },
   };

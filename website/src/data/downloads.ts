@@ -26,7 +26,9 @@ export interface PlatformInfo {
 }
 
 export const releasesUrl = `${site.repo}/releases`;
-export const latestReleaseUrl = `${site.repo}/releases/latest`;
+// The releases page, not /releases/latest: until a release is published, /latest is a 404, and the
+// terminal-app workflow attaches installers to a DRAFT release that the maintainer publishes by hand.
+export const latestReleaseUrl = `${site.repo}/releases`;
 export const terminalAppDocs = `${site.repo}/tree/main/apps/terminal`;
 
 export const platforms: PlatformInfo[] = [
@@ -35,7 +37,7 @@ export const platforms: PlatformInfo[] = [
     name: 'Windows',
     blurb: 'Windows 10 and 11, 64-bit',
     asset: 'The .msi or -setup.exe installer',
-    status: 'Built by CI on every terminal-v* tag.',
+    status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
     steps: [
@@ -49,7 +51,7 @@ export const platforms: PlatformInfo[] = [
     name: 'Linux',
     blurb: 'x86-64, glibc 2.28 or newer',
     asset: 'The .AppImage, .deb or .rpm',
-    status: 'Built by CI on every terminal-v* tag.',
+    status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
     steps: [
@@ -63,7 +65,7 @@ export const platforms: PlatformInfo[] = [
     name: 'macOS',
     blurb: 'Apple silicon and Intel',
     asset: 'The .dmg for your chip',
-    status: 'Built by CI on every terminal-v* tag.',
+    status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
     steps: [
@@ -81,7 +83,7 @@ export const platforms: PlatformInfo[] = [
     href: `${site.repo}/actions/workflows/terminal-app.yml`,
     cta: 'Open the CI builds on GitHub',
     steps: [
-      'Open the latest terminal-app run and download the APK artifact (a GitHub sign-in is required).',
+      'Open the terminal-app run for the latest terminal-v* tag and download the APK artifact (a GitHub sign-in is required). Runs on main and pull requests do not produce one.',
       'Allow installs from your browser or file manager, then open the APK.',
       'Or build it yourself: the commands are in the app’s README.',
     ],

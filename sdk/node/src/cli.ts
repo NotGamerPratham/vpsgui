@@ -585,7 +585,7 @@ function cmdHelp(): void {
   out();
   out(bold('Options'));
   out(`  --profile <name>   Act on a specific saved host`);
-  out(`  --role <role>      Role for create: owner, admin, devops, developer, viewer (default admin)`);
+  out(`  --role <role>      Role for create: owner, admin, devops, developer, viewer (default: owner for a host's first account, admin after)`);
   out(`  --url <url>        Agent URL, for login`);
   out(`  --token <token>    Agent token, for login ${dim('(ends up in shell history)')}`);
   out(`  --version          Print the version`);

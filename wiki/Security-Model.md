@@ -45,7 +45,7 @@ every request:
 |---|---|---|
 | `viewer` | Read monitoring data: telemetry, processes, service and container lists, health, topology. | No |
 | `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
-| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages. | **Yes** |
+| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages; and read the firewall, host accounts, SSH keys and audit log. | **Yes** |
 | `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
 
 Writing files or installing packages is enough to take over the host, so `devops`, `admin` and `owner` are
@@ -83,11 +83,12 @@ permissions under a strict content-security policy.
 
 ## The token in the browser
 
-The console stores the agent token in `localStorage` so it survives a reload. Consequences:
+The console does not store the agent token (see above): it is sent once to create the first account. An older
+console's saved copy is deleted on every page load. The session cookie is HttpOnly. Consequences:
 
-- Any cross-site scripting bug in the console could read it. The bundled CSP forbids inline scripts
-  to reduce that risk.
-- It is cleared on sign-out so a shared browser does not hand the next person root.
+- A cross-site scripting bug could still act as the signed-in user while the page is open; the bundled CSP
+  forbids inline scripts to reduce that risk. It cannot read the token or the cookie.
+- Signing out ends the session on the agent, so a shared browser does not hand the next person access.
 - API responses are sent `no-store` and the service worker never caches `/api/*`, so telemetry and file
   contents are not written to disk by the browser.
 

@@ -65,8 +65,8 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 ## Credentials in development
 
-There are two, and they are not interchangeable (see [[Authentication]]): the **agent token**, kept in
-`localStorage` under `vpsgui_auth_token`, and **dashboard accounts**, which use an HttpOnly cookie. The
+There are two, and they are not interchangeable (see [[Authentication]]): the **agent token**, which the console
+asks for once and never stores, and **dashboard accounts**, which use an HttpOnly cookie. The
 sign-in page is real authentication. Do not reintroduce a client-side bypass.
 
 ## Tests worth knowing

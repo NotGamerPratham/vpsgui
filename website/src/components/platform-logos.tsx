@@ -12,7 +12,7 @@ type P = SVGProps<SVGSVGElement>;
 function Windows(props: P) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden {...props}>
-      <path fill="#00A4EF" d="M2 4.6 10.5 3.4v7.6H2zM2 12.6h8.5v7.6L2 19z" />
+      <path fill="#00A4EF" d="M2 12.6h8.5v7.6L2 19z" />
       <path fill="#7FBA00" d="M12 3.2 22 1.8v9.2H12z" />
       <path fill="#FFB900" d="M12 12.6h10v9.6L12 20.8z" />
       <path fill="#F25022" d="M2 4.6 10.5 3.4v7.6H2z" />

@@ -110,6 +110,41 @@ describe('the agent token in the service log', () => {
   });
 });
 
+describe('the file reader and the agent token', () => {
+  it('never serves the token file, even inside a file root with the sensitive-file override on', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-token-read-'));
+    const tokenFile = path.join(dir, 'files', 'bootstrap.txt');
+    try {
+      await fs.mkdir(path.dirname(tokenFile), { recursive: true });
+      const agent = await start({
+        port: 46590,
+        token: null,
+        dir,
+        env: { AGENT_TOKEN_FILE: tokenFile, AGENT_ALLOW_SENSITIVE_FILES: '1' },
+      });
+      const token = (await fs.readFile(tokenFile, 'utf-8')).trim();
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+      const res = await fetch(`${agent.base}/api/v1/files/read?path=${encodeURIComponent(tokenFile)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(res.status).toBe(403);
+      expect(await res.text()).not.toContain(token);
+      // An ordinary file in the same root is still readable.
+      const ok = await fetch(`${agent.base}/api/v1/files/read?path=${encodeURIComponent(path.join(dir, 'files', 'sample.txt'))}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(ok.status).toBe(200);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a process environment under /proc by path', () => {
+    expect(SERVER_SOURCE).toContain('const PROC_SECRET = ');
+    expect(SERVER_SOURCE).toContain('(environ|cmdline');
+  });
+});
+
 describe('the account store under concurrent writes', () => {
   it('a password change overlapping account creation drops neither', async () => {
     const agent = await start({ port: 46587 });

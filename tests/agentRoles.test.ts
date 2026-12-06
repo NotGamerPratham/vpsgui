@@ -75,6 +75,10 @@ describe('roles', () => {
     { name: 'install a package', method: 'POST', path: () => '/api/v1/system/packages/install', body: { packageName: '!!bad' }, allow: ['devops', 'admin', 'owner'] },
     { name: 'restart a service', method: 'POST', path: () => '/api/v1/system/services/action', body: { name: '!!bad', action: 'restart' }, allow: ['devops', 'admin', 'owner'] },
     { name: 'delete a backup', method: 'POST', path: () => '/api/v1/backups/delete', body: { name: '../bad' }, allow: ['devops', 'admin', 'owner'] },
+    { name: 'list host users', method: 'GET', path: () => '/api/v1/users', allow: ['devops', 'admin', 'owner'] },
+    { name: 'read the audit log', method: 'GET', path: () => '/api/v1/security/audit-logs', allow: ['devops', 'admin', 'owner'] },
+    { name: 'list ssh keys', method: 'GET', path: () => '/api/v1/security/ssh-keys', allow: ['devops', 'admin', 'owner'] },
+    { name: 'read the firewall', method: 'GET', path: () => '/api/v1/security/firewall', allow: ['devops', 'admin', 'owner'] },
     { name: 'run a command', method: 'POST', path: () => '/api/v1/terminal/exec', body: { command: 'echo role-test' }, allow: ['admin', 'owner'] },
     { name: 'list secrets', method: 'GET', path: () => '/api/v1/security/secrets', allow: ['admin', 'owner'] },
     { name: 'reveal a secret', method: 'POST', path: () => '/api/v1/security/secrets/reveal', body: { name: 'nope' }, allow: ['admin', 'owner'] },
@@ -100,6 +104,18 @@ describe('roles', () => {
       });
     }
   }
+
+  it('a deployment pull needs the operate permission, since a git hook in the checkout runs as the agent', async () => {
+    const body = () => ({ path: path.join(agent.root, 'nope') });
+    for (const role of ['viewer', 'developer'] as const) {
+      const res = await call(role, 'POST', '/api/v1/deployments/pull', body());
+      expect(res.status, role).toBe(403);
+      expect((await res.json()).permission, role).toBe('operate');
+    }
+    // devops gets past the role check (the route itself may still say 4xx for a path that is no checkout).
+    const res = await call('devops', 'POST', '/api/v1/deployments/pull', body());
+    expect((await res.json()).permission).toBeUndefined();
+  });
 
   it('a viewer who tries to run a command runs nothing', async () => {
     // The reported exploit: a viewer session reached /terminal/exec and `id -un` answered "root".

@@ -54,6 +54,10 @@ Browse to `http://<your-server>/`. The first page asks you to create the first a
 token, once; it is sent with that one request and not kept. Without the token every privileged endpoint
 answers `401`.
 
+The token is root-equivalent, so do not type it into a console served over plain HTTP from another
+machine: anyone on the network path can read it. Put TLS in front first (see [[Security Model|Security-Model]]),
+or reach the console through an SSH tunnel (`ssh -L 8080:127.0.0.1:80 you@your-server`) for the first sign-in.
+
 ## 4. Create the dashboard account
 
 Create the first account in the browser on first visit, or from the server:

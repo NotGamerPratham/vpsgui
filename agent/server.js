@@ -285,10 +285,8 @@ const ROUTE_PERMISSIONS = new Map();
     'GET /api/v1/system/telemetry', 'GET /api/v1/system/processes', 'GET /api/v1/system/packages',
     'GET /api/v1/system/services', 'GET /api/v1/docker/containers', 'GET /api/v1/docker/images',
     'GET /api/v1/node', 'GET /api/v1/nodes', 'GET /api/v1/storage/partitions',
-    'GET /api/v1/network/ip-info', 'GET /api/v1/network/interfaces', 'GET /api/v1/security/firewall',
-    'GET /api/v1/security/ssh-keys', 'GET /api/v1/proxy/rules', 'GET /api/v1/databases',
-    'GET /api/v1/catalog', 'GET /api/v1/users', 'GET /api/v1/security/audit-logs',
-    'GET /api/v1/health/matrix', 'GET /api/v1/topology', 'GET /api/v1/queue/jobs',
+    'GET /api/v1/network/ip-info', 'GET /api/v1/network/interfaces', 'GET /api/v1/proxy/rules', 'GET /api/v1/databases',
+    'GET /api/v1/catalog', 'GET /api/v1/health/matrix', 'GET /api/v1/topology', 'GET /api/v1/queue/jobs',
     'GET /api/v1/automation/workflows', 'GET /api/v1/agent/info', 'GET /api/v1/deployments',
     'GET /api/v1/backups',
   ]);
@@ -296,17 +294,22 @@ const ROUTE_PERMISSIONS = new Map();
     'GET /api/v1/files', 'GET /api/v1/file-manager/list', 'GET /api/v1/files/read', 'GET /api/v1/files/download',
   ]);
   add('docker', [
-    'POST /api/v1/docker/containers/action', 'POST /api/v1/docker/images/action', 'POST /api/v1/deployments/pull',
+    'POST /api/v1/docker/containers/action', 'POST /api/v1/docker/images/action',
   ]);
   add('files:write', [
     'POST /api/v1/files/write', 'POST /api/v1/files/upload', 'POST /api/v1/files/mkdir',
     'POST /api/v1/files/delete', 'POST /api/v1/files/delete-many', 'POST /api/v1/files/rename',
   ]);
   add('operate', [
+    // A deployment pull runs git in a discovered checkout, and a hook there runs as the agent's user.
+    'POST /api/v1/deployments/pull',
     'POST /api/v1/system/services/action', 'POST /api/v1/system/packages/install',
     'POST /api/v1/security/firewall/action', 'POST /api/v1/proxy/rules',
     'POST /api/v1/backups/create', 'POST /api/v1/backups/delete', 'POST /api/v1/backups/restore',
     'POST /api/v1/backups/upload', 'GET /api/v1/backups/download',
+    // Who has accounts and keys on the host, and its login and sudo history: not monitoring data.
+    'GET /api/v1/security/firewall', 'GET /api/v1/security/ssh-keys', 'GET /api/v1/users',
+    'GET /api/v1/security/audit-logs',
   ]);
   add('secrets', [
     'GET /api/v1/security/secrets', 'POST /api/v1/security/secrets',
@@ -1063,8 +1066,22 @@ const SENSITIVE_PATTERNS = [
   /(^|[\\/])users\.db$/i,
 ];
 
+// Never served, even with AGENT_ALLOW_SENSITIVE_FILES=1: whoever reads the agent token owns the host,
+// and a developer session must not be able to turn a file read into a root-equivalent bearer token.
+// That is the token file wherever AGENT_TOKEN_FILE puts it, and a process's environment and
+// command line under /proc, which carry an AGENT_TOKEN passed in the environment.
+const PROC_SECRET = /^\/proc\/[^/]+\/(environ|cmdline|mem|maps|fd|task)(\/|$)/;
+
+function isAlwaysBlocked(resolved)
+{
+  const fold = (value) => (os.platform() === 'win32' ? value.toLowerCase() : value);
+  if (fold(path.resolve(resolved)) === fold(path.resolve(TOKEN_FILE))) return true;
+  return PROC_SECRET.test(resolved.split(path.sep).join('/'));
+}
+
 function isSensitivePath(resolved)
 {
+  if (isAlwaysBlocked(resolved)) return true;
   if (ALLOW_SENSITIVE_FILES) return false;
   return SENSITIVE_PATTERNS.some((re) => re.test(resolved));
 }

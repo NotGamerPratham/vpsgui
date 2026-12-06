@@ -42,7 +42,7 @@ checks the account's role on every request:
 |---|---|---|
 | `viewer` | Read monitoring data: telemetry, processes, service and container lists, health, topology. | No |
 | `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
-| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages. | **Yes** |
+| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages; and read the firewall, host accounts, SSH keys and audit log. | **Yes** |
 | `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
 
 Writing files or installing packages is enough to take over the host, so `devops`, `admin` and `owner` are
@@ -96,10 +96,13 @@ authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access), or a VPN.
 
 ## Token handling in the browser
 
-The token is stored in `localStorage` so it survives reloads. Consequences worth knowing:
+The console does not keep the agent token: the first-run screen sends it once to create the first account and
+then forgets it. An older console's saved copy is deleted on every page load. What remains in the browser
+is the HttpOnly session cookie, which a script cannot read. Consequences worth knowing:
 
-- Any XSS in the app can read it. The bundled CSP disallows inline scripts to reduce that risk.
-- It is cleared on sign-out, so a shared browser does not hand the next person root access.
+- Any XSS in the app can still act as the signed-in user while the page is open, so the bundled CSP
+  disallows inline scripts to reduce that risk. It cannot read the token or the cookie.
+- Signing out ends the session on the agent, so a shared browser does not hand the next person access.
 - API responses are sent with `no-store` and the service worker never caches `/api/*`, so host
   telemetry and file contents are not written to disk by the browser.
 

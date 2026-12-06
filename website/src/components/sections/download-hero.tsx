@@ -4,8 +4,7 @@ import { Github } from 'lucide-react';
 
 import { PlatformLogo } from '@/components/platform-logos';
 import { Button } from '@/components/ui/button';
-import { platforms } from '@/data/downloads';
-import { site } from '@/data/site';
+import { latestReleaseUrl, platforms } from '@/data/downloads';
 import { cn } from '@/lib/utils';
 
 const screenshot = `${import.meta.env.BASE_URL}og.png`;
@@ -64,7 +63,7 @@ export function DownloadHero({ className }: { className?: string }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild size="lg" className="bg-white text-black hover:bg-white/90">
-            <a href={`${site.repo}/releases/latest`} target="_blank" rel="noreferrer noopener">
+            <a href={latestReleaseUrl} target="_blank" rel="noreferrer noopener">
               <Github aria-hidden />
               Download from GitHub
             </a>

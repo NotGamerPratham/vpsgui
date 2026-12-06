@@ -483,7 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
     create = add("create", "Create a dashboard account (asks for the password if you leave it off)", cmd_create)
     create.add_argument("username", nargs="?", help="Username: 3-32 letters, digits, dot, underscore or hyphen")
     create.add_argument("password", nargs="?", help="Password, 12+ characters (ends up in shell history)")
-    create.add_argument("--role", help="owner, admin, devops, developer or viewer (default admin)")
+    create.add_argument("--role", help="owner, admin, devops, developer or viewer (default: owner for a host's first account, admin after)")
 
     add("profiles", "List saved hosts", cmd_profiles)
 

@@ -63,7 +63,7 @@ job:
 |---|---|---|
 | `viewer` | Read monitoring data: telemetry, processes, service and container lists, health, topology. | No |
 | `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
-| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages. | **Yes** |
+| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages; and read the firewall, host accounts, SSH keys and audit log. | **Yes** |
 | `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
 
 Writing files or installing packages is enough to take over the host, so `devops`, `admin` and `owner` are
@@ -117,6 +117,6 @@ in-memory lockout and every session.
 
 ## What this is not
 
-There is no role-based access control, multi-factor authentication or single sign-on. If you need
-per-person permissions or MFA, put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access)
+There is no multi-factor authentication or single sign-on, and only five coarse roles. If you need
+finer permissions or MFA, put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access)
 or a VPN in front. See [[Security Model|Security-Model]].

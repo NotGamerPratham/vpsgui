@@ -129,8 +129,8 @@ export function AuthPage({ mode = 'login' }: AuthPageProps) {
           >
             <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
             <span>
-              This page is served over plain HTTP, so your password and session can be read by anyone
-              on the network between you and the server. Put it behind HTTPS before signing in from
+              This page is served over plain HTTP, so your password, session and the agent token (root-equivalent)
+              can be read by anyone on the network between you and the server. Put it behind HTTPS before signing in from
               another machine:{' '}
               <span className="font-mono">sudo certbot --nginx -d your-domain</span>
             </span>

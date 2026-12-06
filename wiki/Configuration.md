@@ -81,5 +81,5 @@ root on the same host, which holds the key.
 
 ## Browser side
 
-The console keeps the agent token in `localStorage` under `vpsgui_auth_token`. Dashboard sessions use
-an HttpOnly cookie the page cannot read. See [[Authentication]].
+The console does not keep the agent token; it asks for it once, on the first-run screen. Dashboard sessions
+use an HttpOnly cookie the page cannot read. See [[Authentication]].
