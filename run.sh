@@ -170,6 +170,34 @@ else
   echo "[VPSGUI] nginx is not installed. Install it and copy deploy/nginx.conf into place manually."
 fi
 
+# ---- the vpsgui command -----------------------------------------------------------------------------
+# The same CLI that npm publishes, built from this checkout so it matches the agent just installed.
+# Packed to a tarball first: installing a folder globally only links it, which would break the moment
+# this clone is moved or deleted. Then root is signed in to the local agent (the token is already in
+# root's agent.env, so this exposes nothing new), so `vpsgui status` and `vpsgui create` work at once.
+echo "[VPSGUI] Installing the vpsgui command..."
+CLI_TGZ=""
+if (cd sdk/node && npm install --no-audit --no-fund --loglevel=error >/dev/null && npm run build --silent >/dev/null) \
+   && CLI_TGZ="$(cd sdk/node && npm pack --silent 2>/dev/null | tail -n1)" && [ -n "${CLI_TGZ}" ] \
+   && npm install -g "./sdk/node/${CLI_TGZ}" --no-audit --no-fund --loglevel=error >/dev/null; then
+  rm -f "sdk/node/${CLI_TGZ}"
+  echo "[VPSGUI] vpsgui command installed: $(command -v vpsgui || echo 'in the npm global bin')"
+  AGENT_ENV=/opt/vpsgui/agent/agent.env
+  if [ -r "${AGENT_ENV}" ] && command -v vpsgui >/dev/null 2>&1; then
+    LOCAL_TOKEN="$(sed -n 's/^AGENT_TOKEN=//p' "${AGENT_ENV}" | head -n1)"
+    if [ -n "${LOCAL_TOKEN}" ] && VPSGUI_AGENT_TOKEN="${LOCAL_TOKEN}" vpsgui login "http://127.0.0.1:${PORT:-46509}" --profile local >/dev/null 2>&1; then
+      echo "[VPSGUI] Signed root in to this host's agent (profile \"local\"). Try: vpsgui status"
+    else
+      echo "[VPSGUI] The vpsgui command is installed but could not sign in yet. Run: vpsgui login http://127.0.0.1:46509"
+    fi
+    unset LOCAL_TOKEN
+  fi
+else
+  rm -f "sdk/node/${CLI_TGZ}" 2>/dev/null || true
+  echo "[VPSGUI] WARNING: could not install the vpsgui command. The console and agent are unaffected." >&2
+  echo "[VPSGUI] Install it later with: npm install -g vpsgui" >&2
+fi
+
 echo ""
 echo "[VPSGUI] Deployment complete. The UI is served on port 80."
 echo "[VPSGUI] Open the console and create the first account; it asks for the agent token printed above, once."
