@@ -3,8 +3,9 @@
 All notable changes to VPSGUI are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-**How to read this file.** VPSGUI has not cut a tagged release yet, so there are no version headings.
-Entries are grouped by the dates their work landed on `main`, newest first. Many of the early commits
+**How to read this file.** The first tagged release is v1.9.0 (console and agent) together with
+terminal-v0.1.0 (the VPSGUI Terminal app); everything below landed before it, so there are no earlier version
+headings. Entries are grouped by the dates their work landed on `main`, newest first. Many of the early commits
 carry auto-generated messages (a list of file names) rather than a description, so the August entries
 were reconstructed from the code and the commits that do describe themselves, not from release notes.
 Where a date is given it is the commit date.
