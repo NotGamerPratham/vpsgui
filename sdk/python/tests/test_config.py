@@ -191,6 +191,44 @@ def test_explicit_profile_beats_current():
     assert load_credentials()[1] == "prod-token"
 
 
+# VPSGUI_API_URL is what people paste from the address bar, the same as the URL
+# typed at ``vpsgui login``, so it must be normalised the same way. Used raw,
+# http://127.0.0.1:46509 sent every request to /node and the 404 was reported as
+# "the agent is probably older than this CLI".
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("http://127.0.0.1:46509", "http://127.0.0.1:46509/api/v1"),
+        ("https://vps.example.com/", "https://vps.example.com/api/v1"),
+        ("https://vps.example.com/api/v1/", "https://vps.example.com/api/v1"),
+        ("127.0.0.1:46509", "http://127.0.0.1:46509/api/v1"),
+        ("vps.example.com", "https://vps.example.com/api/v1"),
+        ("  https://vps.example.com  ", "https://vps.example.com/api/v1"),
+    ],
+)
+def test_environment_url_is_normalised_like_login(monkeypatch, raw, expected):
+    monkeypatch.setenv("VPSGUI_API_URL", raw)
+    monkeypatch.setenv("VPSGUI_AGENT_TOKEN", "ci-token")
+    assert load_credentials() == (expected, "ci-token", "environment")
+
+
+def test_blank_environment_url_is_unset(monkeypatch):
+    monkeypatch.setenv("VPSGUI_API_URL", "   ")
+    monkeypatch.setenv("VPSGUI_AGENT_TOKEN", "ci-token")
+    assert load_credentials() is None
+
+
+def test_profile_url_saved_by_an_older_version_is_normalised():
+    write_config(
+        {
+            "version": 1,
+            "current": "old",
+            "profiles": {"old": {"url": "http://127.0.0.1:46509/", "token": "old-token"}},
+        }
+    )
+    assert load_credentials()[0] == "http://127.0.0.1:46509/api/v1"
+
+
 def test_profile_without_token_is_unusable():
     write_config({"version": 1, "current": "broken", "profiles": {"broken": {"url": "u", "token": ""}}})
     assert load_credentials() is None

@@ -85,8 +85,12 @@ impl Client {
     }
 
     /// From `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN`, the variables the vpsgui CLI reads in CI.
+    ///
+    /// The URL is normalised the way `vpsgui login` normalises one: a missing scheme is added (http
+    /// for localhost and bare IPs, https otherwise), trailing slashes are dropped and `/api/v1` is
+    /// appended, so `VPSGUI_API_URL=http://127.0.0.1:46509` works rather than 404ing.
     pub fn from_env() -> Result<Self> {
-        let base = std::env::var("VPSGUI_API_URL").unwrap_or_default();
+        let base = normalise_url(&std::env::var("VPSGUI_API_URL").unwrap_or_default());
         if base.is_empty() {
             return Err(Error {
                 message: "VPSGUI_API_URL is not set".into(),
@@ -454,11 +458,69 @@ pub struct Account {
     pub role: String,
 }
 
+/// Turn what an operator pastes from the address bar into an API root; empty in, empty out. Must
+/// match `normaliseUrl` in sdk/node/src/config.ts and `normalise_url` in sdk/python/vpsgui/config.py.
+fn normalise_url(raw: &str) -> String {
+    let mut url = raw.trim().to_string();
+    if url.is_empty() {
+        return url;
+    }
+    let lower = url.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        let host = url
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("");
+        let ipv4 = {
+            let parts: Vec<&str> = host.split('.').collect();
+            parts.len() == 4
+                && parts
+                    .iter()
+                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        };
+        let local = host == "localhost" || host == "127.0.0.1" || ipv4;
+        url = format!("{}{}", if local { "http://" } else { "https://" }, url);
+    }
+    let mut url = url.trim_end_matches('/').to_string();
+    if !url.ends_with("/api/v1") {
+        url.push_str("/api/v1");
+    }
+    url
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn encodes_query_values() {
         assert_eq!(super::encode("/etc/a b&c"), "/etc/a%20b%26c");
         assert_eq!(super::encode("ü"), "%C3%BC");
+    }
+
+    // VPSGUI_API_URL is normalised the way `vpsgui login` normalises a URL. Used raw,
+    // http://127.0.0.1:46509 sent every request to /node and got a 404.
+    #[test]
+    fn normalises_env_urls_like_login() {
+        for (raw, want) in [
+            ("http://127.0.0.1:46509", "http://127.0.0.1:46509/api/v1"),
+            ("https://vps.example.com/", "https://vps.example.com/api/v1"),
+            (
+                "https://vps.example.com/api/v1/",
+                "https://vps.example.com/api/v1",
+            ),
+            ("127.0.0.1:46509", "http://127.0.0.1:46509/api/v1"),
+            ("localhost:46509", "http://localhost:46509/api/v1"),
+            ("194.62.248.20:46509", "http://194.62.248.20:46509/api/v1"),
+            ("vps.example.com", "https://vps.example.com/api/v1"),
+            (
+                "  https://vps.example.com  ",
+                "https://vps.example.com/api/v1",
+            ),
+        ] {
+            assert_eq!(super::normalise_url(raw), want, "{raw}");
+        }
+        assert_eq!(super::normalise_url("   "), "");
     }
 }

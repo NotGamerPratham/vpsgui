@@ -131,3 +131,29 @@ func TestBadBaseURLsAreRefused(t *testing.T) {
 		t.Errorf("FromEnv %v %v", c, err)
 	}
 }
+
+// VPSGUI_API_URL is normalised the way `vpsgui login` normalises a URL, so pasting the dashboard
+// address works. Used raw, http://127.0.0.1:46509 sent every request to /node and got a 404.
+func TestFromEnvNormalisesTheURL(t *testing.T) {
+	cases := map[string]string{
+		"http://127.0.0.1:46509":          "http://127.0.0.1:46509/api/v1",
+		"https://vps.example.com/":        "https://vps.example.com/api/v1",
+		"https://vps.example.com/api/v1/": "https://vps.example.com/api/v1",
+		"127.0.0.1:46509":                 "http://127.0.0.1:46509/api/v1",
+		"localhost:46509":                 "http://localhost:46509/api/v1",
+		"194.62.248.20:46509":             "http://194.62.248.20:46509/api/v1",
+		"vps.example.com":                 "https://vps.example.com/api/v1",
+		"  https://vps.example.com  ":     "https://vps.example.com/api/v1",
+	}
+	for raw, want := range cases {
+		t.Setenv("VPSGUI_API_URL", raw)
+		c, err := FromEnv()
+		if err != nil || c.baseURL != want {
+			t.Errorf("VPSGUI_API_URL=%q: got %v %v, want %s", raw, c, err, want)
+		}
+	}
+	t.Setenv("VPSGUI_API_URL", "   ")
+	if _, err := FromEnv(); err == nil {
+		t.Error("FromEnv accepted a blank URL")
+	}
+}

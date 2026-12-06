@@ -46,7 +46,8 @@ vpsgui exec --profile staging 'systemctl restart nginx'
 ```
 
 In CI, set `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence
-over any saved profile, so nothing touches the disk.
+over any saved profile, so nothing touches the disk. `VPSGUI_API_URL` is normalised like the URL you
+type at `vpsgui login`, so `http://127.0.0.1:46509` works as well as the full `/api/v1` root.
 
 The Python package `vpsgui` installs a CLI by the same name that reads the same config file, so it
 does not matter which one wins on your `PATH`.

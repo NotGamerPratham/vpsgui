@@ -128,10 +128,15 @@ def load_credentials(explicit_profile: Optional[str] = None) -> Optional[Tuple[s
     The environment wins over the config file so CI can run without a login step,
     and so an operator can override a saved profile for one command.
     """
-    env_url = os.environ.get("VPSGUI_API_URL")
+    # Both URLs go through normalise_url, exactly as ``vpsgui login`` does. An
+    # operator exports what they would paste into the browser
+    # (VPSGUI_API_URL=http://127.0.0.1:46509); used as-is, every request went to
+    # /node instead of /api/v1/node and came back as a misleading "agent is older
+    # than this CLI" 404. Profiles written by older versions are normalised too.
+    env_url = (os.environ.get("VPSGUI_API_URL") or "").strip()
     env_token = os.environ.get("VPSGUI_AGENT_TOKEN")
     if env_url and env_token:
-        return env_url, env_token, "environment"
+        return normalise_url(env_url), env_token, "environment"
 
     config = read_config()
     name = resolve_profile_name(config, explicit_profile)
@@ -141,10 +146,10 @@ def load_credentials(explicit_profile: Optional[str] = None) -> Optional[Tuple[s
 
     url = profile.get("url")
     token = profile.get("token")
-    if not url or not token:
+    if not isinstance(url, str) or not url.strip() or not token:
         return None
 
-    return url, token, f'profile "{name}"'
+    return normalise_url(url), token, f'profile "{name}"'
 
 
 _SCHEME = re.compile(r"^https?://", re.IGNORECASE)

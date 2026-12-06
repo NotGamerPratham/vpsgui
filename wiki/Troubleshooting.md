@@ -61,6 +61,10 @@ sudo nginx -t                  # is the config valid?
   `/opt/vpsgui/agent/users.db`, start it, and bootstrap a new account. See [[Authentication]].
 - **Token leaked:** change `AGENT_TOKEN` in `/opt/vpsgui/agent/agent.env`, restart the agent, and update
   every CLI/SDK profile and CI secret that used it.
+- **Every CLI command says `/node` (or another endpoint) does not exist (404) and blames an older agent,
+  with `VPSGUI_API_URL` set:** CLI versions before this fix used `VPSGUI_API_URL` as-is, so a value
+  without `/api/v1` (such as `http://127.0.0.1:46509`) missed every route. Upgrade the CLI, or add
+  `/api/v1` to the variable.
 - **`vpsgui create` says the endpoint does not exist (404):** the agent is older than 1.8.0. Update it (`cd ~/vpsgui && git pull && sudo ./run.sh`, or upgrade the package).
 - **`vpsgui create` says the password must be at least 12 characters:** that is the agent's rule, not the CLI's.
 - **Lost the token:** `sudo grep AGENT_TOKEN /opt/vpsgui/agent/agent.env`.

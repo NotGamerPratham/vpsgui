@@ -287,7 +287,8 @@ The first account on a host becomes its owner and later ones default to `admin`;
 
 Several hosts are several profiles; `--profile` works on every command. In CI, set
 `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence over any
-saved profile, so nothing touches the disk.
+saved profile, so nothing touches the disk. `VPSGUI_API_URL` accepts the same forms as `vpsgui login`
+(`http://127.0.0.1:46509`, `vps.example.com`, `https://vps.example.com/api/v1`); `/api/v1` is added for you.
 
 ### All commands
 

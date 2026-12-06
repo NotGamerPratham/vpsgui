@@ -73,13 +73,34 @@ public class VpsguiClient {
     /**
      * From {@code VPSGUI_API_URL} and {@code VPSGUI_AGENT_TOKEN}, the variables the vpsgui CLI reads in CI.
      *
+     * <p>The URL is normalised the way {@code vpsgui login} normalises one: a missing scheme is added
+     * (http for localhost and bare IPs, https otherwise), trailing slashes are dropped and {@code /api/v1}
+     * is appended, so {@code VPSGUI_API_URL=http://127.0.0.1:46509} works rather than 404ing.
+     *
      * @return a client
      * @throws IllegalStateException when VPSGUI_API_URL is not set
      */
     public static VpsguiClient fromEnv() {
         String url = System.getenv("VPSGUI_API_URL");
-        if (url == null || url.isEmpty()) throw new IllegalStateException("VPSGUI_API_URL is not set");
-        return new VpsguiClient(url, System.getenv("VPSGUI_AGENT_TOKEN"));
+        if (url == null || url.trim().isEmpty()) throw new IllegalStateException("VPSGUI_API_URL is not set");
+        return new VpsguiClient(normaliseUrl(url), System.getenv("VPSGUI_AGENT_TOKEN"));
+    }
+
+    /**
+     * Turn what an operator pastes from the address bar into an API root. Must match normaliseUrl in
+     * sdk/node/src/config.ts and normalise_url in sdk/python/vpsgui/config.py.
+     */
+    static String normaliseUrl(String raw) {
+        String url = raw.trim();
+        String lower = url.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            String host = url.split("/", 2)[0].split(":", 2)[0];
+            boolean local = host.equals("localhost") || host.equals("127.0.0.1") || host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+");
+            url = (local ? "http://" : "https://") + url;
+        }
+        url = url.replaceAll("/+$", "");
+        if (!url.endsWith("/api/v1")) url += "/api/v1";
+        return url;
     }
 
     /**

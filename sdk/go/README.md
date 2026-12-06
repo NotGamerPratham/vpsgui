@@ -45,7 +45,8 @@ func main() {
 ```
 
 `vpsgui.FromEnv()` reads `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN`, the same variables the `vpsgui`
-command uses in CI.
+command uses in CI, and normalises the URL like `vpsgui login` (scheme added if missing, `/api/v1`
+appended), so `http://127.0.0.1:46509` works.
 
 ## What it covers
 

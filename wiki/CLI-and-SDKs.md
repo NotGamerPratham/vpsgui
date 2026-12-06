@@ -31,6 +31,11 @@ export VPSGUI_API_URL=https://vps.example.com/api/v1
 export VPSGUI_AGENT_TOKEN=...
 ```
 
+`VPSGUI_API_URL` is normalised exactly like the URL you type at `vpsgui login`: a missing scheme is
+added (`http://` for `localhost` and bare IPs, `https://` otherwise), trailing slashes are dropped and
+`/api/v1` is appended if absent. `http://127.0.0.1:46509`, `vps.example.com` and the full API root
+all work. The Go, Rust and Java `FromEnv` helpers do the same.
+
 ## Commands
 
 ```bash
@@ -103,7 +108,7 @@ cargo add vpsgui
 
 All three cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and
 give a raw-JSON escape hatch for the rest; all three read `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN`
-like the CLI. CI runs them against a real agent on every push.
+like the CLI, and normalise the URL the same way. CI runs them against a real agent on every push.
 
 | SDK | Registry | Install |
 |---|---|---|

@@ -404,7 +404,7 @@ vpsgui exec --profile staging 'systemctl restart nginx'`,
       },
       {
         kind: 'p',
-        text: 'For CI, skip the login step entirely: `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` take precedence over any saved profile, so nothing is written to disk.',
+        text: 'For CI, skip the login step entirely: `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` take precedence over any saved profile, so nothing is written to disk. `VPSGUI_API_URL` is normalised like the URL typed at `vpsgui login` - a missing scheme is added, trailing slashes are dropped and `/api/v1` is appended - so `http://127.0.0.1:46509` works as well as the full API root.',
       },
       {
         kind: 'code',
@@ -496,7 +496,7 @@ for ct in c.containers()? {
       },
       {
         kind: 'p',
-        text: 'Errors carry the agent\'s message, the HTTP status (0 for a network failure or timeout) and the endpoint; 401, 403 and 429 mean the token is missing, wrong, lacks permission or is locked out. The Go, Rust and Java SDKs also read `VPSGUI_API_URL` (Go: `vpsgui.FromEnv()`, Rust: `Client::from_env()`, Java: `VpsguiClient.fromEnv()`). CI runs all three against a real agent on every push.',
+        text: 'Errors carry the agent\'s message, the HTTP status (0 for a network failure or timeout) and the endpoint; 401, 403 and 429 mean the token is missing, wrong, lacks permission or is locked out. The Go, Rust and Java SDKs also read `VPSGUI_API_URL` (Go: `vpsgui.FromEnv()`, Rust: `Client::from_env()`, Java: `VpsguiClient.fromEnv()`) and normalise it the same way. CI runs all three against a real agent on every push.',
       },
       {
         kind: 'note',

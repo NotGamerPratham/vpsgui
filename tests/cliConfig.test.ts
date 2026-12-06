@@ -183,6 +183,38 @@ describe('loadCredentials', () => {
     expect((await loadCredentials())?.token).toBe('prod-token');
   });
 
+  // VPSGUI_API_URL is what people paste from the address bar, the same as the
+  // URL typed at `vpsgui login`, so it must be normalised the same way. Used
+  // raw, http://127.0.0.1:46509 sent every request to /node and the 404 was
+  // reported as "the agent is probably older than this CLI".
+  it.each([
+    ['http://127.0.0.1:46509', 'http://127.0.0.1:46509/api/v1'],
+    ['https://vps.example.com/', 'https://vps.example.com/api/v1'],
+    ['https://vps.example.com/api/v1/', 'https://vps.example.com/api/v1'],
+    ['127.0.0.1:46509', 'http://127.0.0.1:46509/api/v1'],
+    ['vps.example.com', 'https://vps.example.com/api/v1'],
+    ['  https://vps.example.com  ', 'https://vps.example.com/api/v1'],
+  ])('normalises VPSGUI_API_URL=%s like login does', async (raw, expected) => {
+    process.env.VPSGUI_API_URL = raw;
+    process.env.VPSGUI_AGENT_TOKEN = 'ci-token';
+    expect((await loadCredentials())?.url).toBe(expected);
+  });
+
+  it('treats a blank VPSGUI_API_URL as unset', async () => {
+    process.env.VPSGUI_API_URL = '   ';
+    process.env.VPSGUI_AGENT_TOKEN = 'ci-token';
+    expect(await loadCredentials()).toBeNull();
+  });
+
+  it('normalises a profile URL saved un-normalised by an older version', async () => {
+    await writeConfig({
+      version: 1,
+      current: 'old',
+      profiles: { old: { url: 'http://127.0.0.1:46509/', token: 'old-token' } },
+    });
+    expect((await loadCredentials())?.url).toBe('http://127.0.0.1:46509/api/v1');
+  });
+
   it('treats a profile with no token as unusable', async () => {
     await writeConfig({
       version: 1,

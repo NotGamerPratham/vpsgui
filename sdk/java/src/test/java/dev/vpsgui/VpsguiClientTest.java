@@ -137,4 +137,22 @@ class VpsguiClientTest {
             assertThrows(IllegalArgumentException.class, () -> new VpsguiClient(u, null), u);
         }
     }
+
+    /** VPSGUI_API_URL is normalised like `vpsgui login`; used raw, http://127.0.0.1:46509 404'd on /node. */
+    @Test
+    void envUrlsAreNormalisedLikeLogin() {
+        String[][] cases = {
+            {"http://127.0.0.1:46509", "http://127.0.0.1:46509/api/v1"},
+            {"https://vps.example.com/", "https://vps.example.com/api/v1"},
+            {"https://vps.example.com/api/v1/", "https://vps.example.com/api/v1"},
+            {"127.0.0.1:46509", "http://127.0.0.1:46509/api/v1"},
+            {"localhost:46509", "http://localhost:46509/api/v1"},
+            {"194.62.248.20:46509", "http://194.62.248.20:46509/api/v1"},
+            {"vps.example.com", "https://vps.example.com/api/v1"},
+            {"  https://vps.example.com  ", "https://vps.example.com/api/v1"},
+        };
+        for (String[] c : cases) {
+            assertEquals(c[1], VpsguiClient.normaliseUrl(c[0]), c[0]);
+        }
+    }
 }

@@ -84,13 +84,52 @@ func New(baseURL, token string) (*Client, error) {
 }
 
 // FromEnv builds a client from VPSGUI_API_URL and VPSGUI_AGENT_TOKEN, the same variables the
-// vpsgui CLI reads in CI.
+// vpsgui CLI reads in CI. The URL is normalised the way `vpsgui login` normalises one: a missing
+// scheme is added (http for localhost and bare IPs, https otherwise), trailing slashes are dropped
+// and /api/v1 is appended, so VPSGUI_API_URL=http://127.0.0.1:46509 works rather than 404ing.
 func FromEnv() (*Client, error) {
-	base := os.Getenv("VPSGUI_API_URL")
+	base := strings.TrimSpace(os.Getenv("VPSGUI_API_URL"))
 	if base == "" {
 		return nil, errors.New("vpsgui: VPSGUI_API_URL is not set")
 	}
-	return New(base, os.Getenv("VPSGUI_AGENT_TOKEN"))
+	return New(normaliseURL(base), os.Getenv("VPSGUI_AGENT_TOKEN"))
+}
+
+// normaliseURL turns what an operator pastes from the address bar into an API root. It must match
+// normaliseUrl in sdk/node/src/config.ts and normalise_url in sdk/python/vpsgui/config.py.
+func normaliseURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if lower := strings.ToLower(u); !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		host := strings.SplitN(strings.SplitN(u, "/", 2)[0], ":", 2)[0]
+		if host == "localhost" || host == "127.0.0.1" || isIPv4(host) {
+			u = "http://" + u
+		} else {
+			u = "https://" + u
+		}
+	}
+	u = strings.TrimRight(u, "/")
+	if !strings.HasSuffix(u, "/api/v1") {
+		u += "/api/v1"
+	}
+	return u
+}
+
+func isIPv4(s string) bool {
+	parts := strings.Split(s, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // WithHTTPClient replaces the http.Client (for a proxy, custom TLS roots, or tests).

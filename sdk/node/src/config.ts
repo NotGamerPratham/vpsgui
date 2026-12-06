@@ -111,18 +111,25 @@ export function resolveProfileName(config: Config, explicit?: string): string {
 export async function loadCredentials(
   explicitProfile?: string,
 ): Promise<{ url: string; token: string; source: string } | null> {
-  const envUrl = process.env.VPSGUI_API_URL;
+  // Both URLs go through normaliseUrl, exactly as `vpsgui login` does. An
+  // operator exports what they would paste into the browser
+  // (VPSGUI_API_URL=http://127.0.0.1:46509); used as-is, every request went to
+  // /node instead of /api/v1/node and came back as a misleading "agent is older
+  // than this CLI" 404. Profiles written by older versions are normalised too.
+  const envUrl = process.env.VPSGUI_API_URL?.trim();
   const envToken = process.env.VPSGUI_AGENT_TOKEN;
   if (envUrl && envToken) {
-    return { url: envUrl, token: envToken, source: 'environment' };
+    return { url: normaliseUrl(envUrl), token: envToken, source: 'environment' };
   }
 
   const config = await readConfig();
   const name = resolveProfileName(config, explicitProfile);
   const profile = config.profiles[name];
-  if (!profile || !profile.url || !profile.token) return null;
+  if (!profile || typeof profile.url !== 'string' || !profile.url.trim() || !profile.token) {
+    return null;
+  }
 
-  return { url: profile.url, token: profile.token, source: `profile "${name}"` };
+  return { url: normaliseUrl(profile.url), token: profile.token, source: `profile "${name}"` };
 }
 
 /**
