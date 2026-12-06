@@ -185,7 +185,9 @@ VPSGUI/
 │   └── config/          # Shared ESLint, Tailwind & TS Configuration
 ├── sdk/
 │   ├── node/            # vpsgui - Official CLI + Node.js/TypeScript SDK (npm)
-│   └── python/          # vpsgui - Official Python SDK (PyPI)
+│   ├── python/          # vpsgui - Official Python SDK (PyPI)
+│   ├── go/              # Go SDK (go get from this repository)
+│   └── rust/            # Rust SDK (cargo add --git from this repository)
 ├── backend/
 │   ├── api/             # REST API Gateway & Authentication
 │   ├── gateway/         # Reverse Proxy & SSL Management
@@ -403,6 +405,39 @@ telemetry = client.system.telemetry()
 ```
 
 [View full Python SDK docs](sdk/python/README.md)
+
+### Go
+
+```bash
+go get github.com/NotGamerPratham/vpsgui/sdk/go
+```
+
+```go
+c, err := vpsgui.New("https://your-vps-ip/api/v1", os.Getenv("VPSGUI_AGENT_TOKEN"))
+t, err := c.System.Telemetry(ctx)
+containers, err := c.Docker.Containers(ctx)
+```
+
+[View full Go SDK docs](sdk/go/README.md)
+
+### Rust
+
+Not on crates.io yet; add it from this repository:
+
+```bash
+cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui
+```
+
+```rust
+let c = vpsgui::Client::new("https://your-vps-ip/api/v1", std::env::var("VPSGUI_AGENT_TOKEN").ok())?;
+let t = c.telemetry()?;
+let containers = c.containers()?;
+```
+
+[View full Rust SDK docs](sdk/rust/README.md)
+
+The Go and Rust SDKs cover the common calls with types (telemetry, processes, Docker, files, exec,
+accounts) and give a raw-JSON escape hatch for the rest. CI runs both against a real agent.
 
 ---
 

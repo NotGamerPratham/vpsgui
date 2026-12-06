@@ -296,3 +296,54 @@ jobs:
           npx vitest run tests/cliConfig.test.ts
           pip install pytest
           cd sdk/python && python -m pytest tests/ -q
+
+  native-sdks:
+    name: Go and Rust SDKs against a real agent
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Start the agent
+        env:
+          AGENT_TOKEN: ci-token-0123456789abcdef
+          AGENT_HOST: 127.0.0.1
+          PORT: '46509'
+        run: |
+          node agent/server.js &
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:46509/api/v1/health >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "Agent failed to become healthy" >&2
+          exit 1
+
+      - name: Go SDK
+        working-directory: sdk/go
+        env:
+          VPSGUI_TEST_URL: http://127.0.0.1:46509/api/v1
+          VPSGUI_TEST_TOKEN: ci-token-0123456789abcdef
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "gofmt needed" >&2; exit 1; }
+          go vet ./...
+          go test -v ./...
+
+      - name: Rust SDK
+        working-directory: sdk/rust
+        env:
+          VPSGUI_TEST_URL: http://127.0.0.1:46509/api/v1
+          VPSGUI_TEST_TOKEN: ci-token-0123456789abcdef
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test -- --nocapture

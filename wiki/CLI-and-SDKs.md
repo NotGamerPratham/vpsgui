@@ -85,6 +85,19 @@ telemetry = client.system.telemetry()
 
 Full docs: [sdk/python/README.md](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/python/README.md).
 
+## Go and Rust SDKs
+
+```bash
+go get github.com/NotGamerPratham/vpsgui/sdk/go
+cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui
+```
+
+Both cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and
+give a raw-JSON escape hatch for the rest; both read `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` like
+the CLI. Neither is on a registry yet: Go takes the current commit, Rust builds from the git
+repository. Full docs: [sdk/go](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/go/README.md),
+[sdk/rust](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/rust/README.md).
+
 ## Security notes
 
 - The token you give an SDK or CLI is the **root-equivalent agent token**. Treat the config file and

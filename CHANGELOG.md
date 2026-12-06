@@ -22,6 +22,17 @@ Components carry their own version numbers today:
 ## [Unreleased]
 
 ### Added
+
+- **Go and Rust SDKs** (`sdk/go`, `sdk/rust`): typed clients for telemetry, processes, Docker,
+  files, exec and accounts, with a raw-JSON call for everything else. CI runs both against a real
+  agent. Neither is on a registry yet.
+- **VPSGUI Terminal**: a step-by-step connection log in the tab (lookup, each address, handshake,
+  server key, sign-in, shell, with timings); a failure panel with the cause, what to check, Retry
+  and Copy details; scheduled commands per tab that keep the computer awake while they wait and
+  make closing the tab or the app ask first; a confirmed one-click "Install VPSGUI on this host";
+  keyboard shortcuts (Ctrl/Cmd+Shift combinations that leave the shell's keys alone, Ctrl+/ lists
+  them). Name lookup now tries each address in turn with its own short timeout, and keystrokes no
+  longer queue on the window's main thread.
 - **Documentation brought up to date across every surface.** The wiki has a new Terminal App page (in the
   sidebar and on the home page) and updated Security Model, FAQ, Architecture, Development and
   Troubleshooting pages. The website gains an Installer tab in the install section, a "VPSGUI Terminal"
