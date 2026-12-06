@@ -8,7 +8,9 @@ import DocsPage from '@/pages/docs';
 import DownloadPage from '@/pages/download';
 import HomePage from '@/pages/home';
 import NotFoundPage from '@/pages/not-found';
+import PrivacyPage from '@/pages/privacy';
 import SecurityPage from '@/pages/security';
+import TermsPage from '@/pages/terms';
 
 /**
  * Pages are imported eagerly rather than through React.lazy.
@@ -69,6 +71,8 @@ export function AppShell() {
             <Route path="/api" element={<ApiPage />} />
             <Route path="/download" element={<DownloadPage />} />
             <Route path="/security" element={<SecurityPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>

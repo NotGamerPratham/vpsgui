@@ -37,6 +37,8 @@ permissions:
 jobs:
   build:
     name: Build and smoke-test the packages
+    # Only run on v* console/agent releases, not terminal-v* desktop app releases.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.ver.outputs.version }}

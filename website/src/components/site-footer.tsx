@@ -56,7 +56,21 @@ export function SiteFooter() {
               className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
             >
               {site.author.name}
-            </a>
+            </a>{' '}
+            &middot;{' '}
+            <Link
+              to="/privacy"
+              className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            >
+              Privacy
+            </Link>{' '}
+            &middot;{' '}
+            <Link
+              to="/terms"
+              className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            >
+              Terms
+            </Link>
           </p>
           <p>
             Hosting sponsored by{' '}

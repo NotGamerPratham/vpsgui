@@ -96,6 +96,8 @@ export const footerSections: Array<{ title: string; links: NavLink[] }> = [
       { label: 'GitHub', href: site.repo, external: true },
       { label: 'Report an issue', href: site.issues, external: true },
       { label: 'MIT License', href: site.license.url, external: true },
+      { label: 'Privacy policy', href: '/privacy' },
+      { label: 'Terms of use', href: '/terms' },
       { label: 'NotGamerPratham', href: site.author.url, external: true },
     ],
   },

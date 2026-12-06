@@ -44,7 +44,15 @@ function pngSize(file: string) {
 
 describe('per-route metadata', () => {
   it('finds every route in the source', () => {
-    expect(routeSeo.map((r) => r.path)).toEqual(['/', '/docs', '/api', '/download', '/security']);
+    expect(routeSeo.map((r) => r.path)).toEqual([
+      '/',
+      '/docs',
+      '/api',
+      '/download',
+      '/security',
+      '/privacy',
+      '/terms',
+    ]);
   });
 
   it('has titles that fit a search result and descriptions that are not truncated', () => {

@@ -105,6 +105,11 @@ jobs:
         working-directory: apps/terminal
         run: bun install --frozen-lockfile
 
+      - name: Version
+        id: ver
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#terminal-v}" >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -112,8 +117,8 @@ jobs:
           projectPath: apps/terminal
           tauriScript: bunx tauri
           tagName: ${{ github.ref_name }}
-          releaseName: 'VPSGUI Terminal ${{ github.ref_name }}'
-          releaseBody: 'Installers for VPSGUI Terminal. Unsigned: your system may warn on first run.'
+          releaseName: 'VPSGUI Terminal ${{ steps.ver.outputs.version }}'
+          releaseBody: 'Installers for VPSGUI Terminal ${{ steps.ver.outputs.version }}. Unsigned: your system may warn on first run.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

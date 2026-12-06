@@ -27,6 +27,8 @@ jobs:
   # A broken publish cannot be undone - the version number is burnt either way.
   verify:
     name: Verify before publishing
+    # Only run on v* releases, not terminal-v* desktop app releases.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

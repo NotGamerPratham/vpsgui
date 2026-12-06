@@ -39,6 +39,8 @@ permissions:
 jobs:
   image:
     name: Build${{ github.event_name != 'pull_request' && ' and publish' || '' }} the image
+    # Only run on v* releases, not terminal-v* desktop app releases.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read

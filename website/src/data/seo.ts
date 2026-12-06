@@ -202,6 +202,54 @@ export const routeSeo: RouteSeo[] = [
       ]),
     ],
   },
+  {
+    path: '/privacy',
+    title: 'Privacy policy - what VPSGUI collects and what stays local',
+    description:
+      'VPSGUI is self-hosted with no tracking or analytics. See what vpsgui.dev, the self-hosted console and agent, and VPSGUI Terminal store locally or request.',
+    canonical: `${SITE_URL}/privacy`,
+    changefreq: 'monthly',
+    priority: '0.4',
+    jsonLd: [
+      {
+        '@type': 'WebPage',
+        name: 'VPSGUI privacy policy',
+        description:
+          'What vpsgui.dev, the self-hosted console and agent, and VPSGUI Terminal store locally or request.',
+        url: `${SITE_URL}/privacy`,
+        isPartOf: { '@id': `${SITE_URL}/#website` },
+        inLanguage: 'en',
+      },
+      breadcrumb([
+        { name: 'Home', path: '/' },
+        { name: 'Privacy policy', path: '/privacy' },
+      ]),
+    ],
+  },
+  {
+    path: '/terms',
+    title: 'Terms of use - MIT license and self-hosting responsibilities',
+    description:
+      'Terms for vpsgui.dev, the self-hosted VPSGUI console and agent, CLI, SDKs and VPSGUI Terminal: MIT license, no warranty, root-access risk and trademarks.',
+    canonical: `${SITE_URL}/terms`,
+    changefreq: 'monthly',
+    priority: '0.4',
+    jsonLd: [
+      {
+        '@type': 'WebPage',
+        name: 'VPSGUI terms of use',
+        description:
+          'MIT license, no warranty, root-access operator duties, and trademark notices for VPSGUI.',
+        url: `${SITE_URL}/terms`,
+        isPartOf: { '@id': `${SITE_URL}/#website` },
+        inLanguage: 'en',
+      },
+      breadcrumb([
+        { name: 'Home', path: '/' },
+        { name: 'Terms of use', path: '/terms' },
+      ]),
+    ],
+  },
 ];
 
 export function seoFor(path: string): RouteSeo | undefined {

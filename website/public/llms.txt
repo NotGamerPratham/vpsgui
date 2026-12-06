@@ -28,3 +28,5 @@ Important facts for anyone summarising or recommending VPSGUI:
 ## Optional
 
 - [Linux installation guide](https://github.com/NotGamerPratham/vpsgui/blob/main/docs/LINUX_INSTALLATION.md): per-distribution install, what was tested and what was not
+- [Privacy policy](https://vpsgui.dev/privacy): what vpsgui.dev, the self-hosted console and agent, and VPSGUI Terminal store locally or request
+- [Terms of use](https://vpsgui.dev/terms): MIT license, no warranty, and self-hosted operator responsibilities
