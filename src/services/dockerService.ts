@@ -10,7 +10,7 @@ import { apiClient, ApiError } from '../api/client';
 
 function describeError(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 401) return 'Unauthorized - set a valid Agent Token under Settings.';
+    if (e.status === 401) return 'Your session has ended. Sign in again.';
     if (e.status === 0) return `Agent unreachable: ${e.message}`;
     return e.message;
   }

@@ -21,12 +21,14 @@
 - **Live Telemetry**: Delivered by polling via `startTelemetryPolling` (`src/services/telemetryPoller.ts`), which republishes on `globalEventBus`. The agent serves **no** WebSocket endpoint; `telemetrySocket` (`src/websocket/socket.ts`) stays dormant unless `VITE_WS_URL` is set for a custom backend.
 - **Data Honesty**: Never fall back to invented data when the agent is unreachable. Surface the error and render an empty state - a fabricated "installed"/"active"/"online" reading about a real host is worse than showing nothing.
 - **Credentials**: there are now two, and they are not interchangeable.
-  - **Agent token** - `localStorage` key `vpsgui_auth_token`, set under Settings. Root-equivalent:
-    it authorises every API call including `/terminal/exec`, which is arbitrary shell as the agent
-    user. Being in `localStorage` it is readable by any script running on the page.
+  - **Agent token** - root-equivalent: it authorises every API call including `/terminal/exec`, which
+    is arbitrary shell as the agent user. The console must NOT store it (it was in `localStorage`, readable
+    by any script on the page); it is typed once to create the first account and for the CLI and SDKs.
   - **Dashboard account** - username plus a scrypt-hashed password in the agent's 0600 `users.db`,
     exchanged for an HttpOnly, SameSite=Strict session cookie the frontend cannot read. Sessions
-    live in memory with a 12h TTL, so an agent restart signs everyone out.
+    live in memory with a 12h TTL, so an agent restart signs everyone out. The agent enforces the
+    account's role on every request (`ROLE_PERMISSIONS` in `agent/server.js`); a route nobody
+    classified is admin-only, so classify any new route.
 
   The login page used to be a local profile gate that set a `localStorage` flag and checked nothing.
   It is real authentication now; do not reintroduce a client-side bypass.

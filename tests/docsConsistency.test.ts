@@ -46,6 +46,13 @@ describe('authentication claims', () => {
     /the gate is not authentication/i,
     /there is no user authentication/i,
     /no session management/i,
+    // Roles are enforced by the agent on every request, so "labels" is wrong now.
+    /roles are labels/i,
+    /labels the agent does not enforce/i,
+    /roles? (is|are) not enforced/i,
+    // The console no longer holds the agent token, so nobody is told to paste it into Settings.
+    /Settings\s*(→|->|&rarr;)\s*Agent Token/i,
+    /paste (it|the (agent )?token)[^.\n]{0,40}\bunder\b[^.\n]{0,20}Settings/i,
   ];
 
   it('no document still says there is no real sign-in', () => {
@@ -55,15 +62,58 @@ describe('authentication claims', () => {
     }
   });
 
-  it('every place that documents roles says they are labels the agent does not enforce', () => {
+  it('every place that documents roles says the agent enforces them', () => {
     const mentions = ['README.md', 'wiki/Authentication.md', 'wiki/CLI-and-SDKs.md', 'sdk/node/README.md', 'sdk/python/README.md'];
     for (const file of mentions) {
       const text = read(file);
       expect(text, file).toMatch(/--role/);
-      expect(text, file).toMatch(/not enforce|not enforced|labels/i);
+      expect(text, file).toMatch(/enforce/i);
     }
-    expect(read('docs/SECURITY.md')).toMatch(/it is a label/i);
-    expect(read('website/src/data/faq.ts')).toMatch(/roles are labels/i);
+    expect(read('docs/SECURITY.md')).toMatch(/^## Roles$/m);
+    expect(read('website/src/data/faq.ts')).toMatch(/enforces five roles/i);
+    expect(read('website/public/llms.txt')).toMatch(/five roles the agent enforces/i);
+  });
+
+  it('the role table in the docs agrees with the agent: the same roles, and the root-equivalent ones', () => {
+    const agent = read('agent/server.js');
+    const block = agent.slice(agent.indexOf('const ROLE_PERMISSIONS = {'), agent.indexOf('};', agent.indexOf('const ROLE_PERMISSIONS = {')));
+    const roles = [...block.matchAll(/^\s{2}(\w+): \[/gm)].map((m) => m[1]);
+    expect(roles).toEqual(['viewer', 'developer', 'devops', 'admin', 'owner']);
+    const perms = (role: string) => new RegExp(`\\s${role}: \\[([^\\]]*)\\]`).exec(block)![1];
+    // viewer and developer cannot write files or run anything; devops can write files; only admin and owner get the shell and secrets.
+    for (const role of ['viewer', 'developer']) {
+      expect(perms(role), role).not.toMatch(/files:write|operate|shell|secrets/);
+    }
+    expect(perms('devops')).toMatch(/files:write/);
+    expect(perms('devops')).not.toMatch(/shell|secrets/);
+    for (const role of ['admin', 'owner']) expect(perms(role), role).toMatch(/shell/);
+    // And every doc table names devops as root-equivalent.
+    for (const file of ['README.md', 'docs/SECURITY.md', 'wiki/Authentication.md', 'wiki/Security-Model.md']) {
+      expect(read(file), file).toMatch(/\| `devops` \|[^\n]*\*\*Yes\*\*/);
+      expect(read(file), file).toMatch(/\| `viewer` \|[^\n]*\| No \|/);
+    }
+  });
+});
+
+describe('the console and the agent token', () => {
+  const SRC = walk('src', ['.ts', '.tsx']);
+
+  it('never writes the token to storage or reads it back to send', () => {
+    for (const file of SRC) {
+      const text = read(file);
+      expect(text, `${file} stores the token`).not.toMatch(/setItem\(\s*(AGENT_TOKEN|['"]vpsgui_auth_token)/);
+    }
+    // The client's only contact with the old key is deleting it.
+    const client = read('src/api/client.ts');
+    expect(client).not.toMatch(/getItem\(/);
+    expect(client).not.toMatch(/Authorization: `Bearer \$\{token\}`/);
+    expect(client).toMatch(/removeItem\(AGENT_TOKEN_STORAGE_KEY\)/);
+  });
+
+  it('has no Settings field for it, and the first-run screen asks for it once', () => {
+    expect(read('src/features/settings/SettingsPage.tsx')).not.toMatch(/type="password"/);
+    expect(read('src/auth/AuthPage.tsx')).toMatch(/htmlFor="vpsgui-agent-token"/);
+    expect(read('src/auth/AuthPage.tsx')).toMatch(/setAgentToken\(''\)/);
   });
 });
 

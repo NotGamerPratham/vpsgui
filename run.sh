@@ -172,7 +172,7 @@ fi
 
 echo ""
 echo "[VPSGUI] Deployment complete. The UI is served on port 80."
-echo "[VPSGUI] Paste the agent token printed above into Settings -> Agent Token."
+echo "[VPSGUI] Open the console and create the first account; it asks for the agent token printed above, once."
 echo ""
 echo "[VPSGUI] IMPORTANT: enable HTTPS before using this over any untrusted network."
 echo "[VPSGUI] The agent token is sent as a bearer header and grants root-equivalent host control."

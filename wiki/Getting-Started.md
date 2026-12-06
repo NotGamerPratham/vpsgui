@@ -50,8 +50,9 @@ sudo grep AGENT_TOKEN /opt/vpsgui/agent/agent.env
 
 ## 3. Open the console
 
-Browse to `http://<your-server>/`. Paste the token under **Settings → Agent Token**. Without it every
-privileged endpoint answers `401`.
+Browse to `http://<your-server>/`. The first page asks you to create the first account and for the agent
+token, once; it is sent with that one request and not kept. Without the token every privileged endpoint
+answers `401`.
 
 ## 4. Create the dashboard account
 

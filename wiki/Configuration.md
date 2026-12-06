@@ -51,8 +51,7 @@ AGENT_ENABLE_SHELL=0
 ```
 
 **Rotate the token.** Replace the value of `AGENT_TOKEN` (for example with
-`openssl rand -hex 32`), restart the agent, and paste the new value under
-**Settings → Agent Token**. SDK and CLI profiles that hold the old one must be updated too.
+`openssl rand -hex 32`), restart the agent. SDK and CLI profiles that hold the old one must be updated; the console holds no copy.
 
 ## nginx
 

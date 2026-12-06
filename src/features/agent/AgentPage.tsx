@@ -68,9 +68,10 @@ export function AgentPage() {
         </div>
 
         <p className="text-[11px] text-muted-foreground mt-3">
-          The installer generates an agent token and prints it when it finishes. Paste it into
-          Settings &rarr; Agent Token. It grants root-equivalent control of the host, so treat it as
-          a root password.
+          The installer generates an agent token and prints it when it finishes. You type it once,
+          to create the first account, and the <span className="font-mono">vpsgui</span> command and
+          SDKs use it. The console does not keep it. It grants root-equivalent control of the host, so
+          treat it as a root password.
         </p>
       </Card>
 

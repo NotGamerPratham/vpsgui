@@ -40,7 +40,7 @@ export const features: Feature[] = [
     id: 'accounts',
     title: 'Accounts from the command line',
     description:
-      'vpsgui create <username> adds a dashboard account in one command, asking for the password with echo off. Sign-in is real (scrypt-hashed, HttpOnly session), but roles are labels: every account has the same power as the agent token.',
+      'vpsgui create <username> adds a dashboard account in one command, asking for the password with echo off. Sign-in is real (scrypt-hashed, HttpOnly session) and the agent enforces the role you pick: a viewer cannot change a file, run a command or read a secret.',
     icon: UserPlus,
   },
   {

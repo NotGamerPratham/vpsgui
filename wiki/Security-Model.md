@@ -25,11 +25,11 @@ who can reach the agent with it owns the machine.
 
 ## What does not exist
 
-- **No role-based access control.** Every signed-in person and every holder of the token has the same
-  power. There are no roles or per-user permissions.
+- **No fine-grained permissions.** Roles are enforced but coarse, and `devops`, `admin` and `owner` are
+  root-equivalent (see below).
 - **No MFA and no SSO.**
-- **The agent token is shared.** A dashboard account is a sign-in gate for the console; it is not a
-  scoped credential and does not limit what the token can do.
+- **The agent token is shared.** It is the unrestricted credential for the CLI and SDKs and can do
+  everything; it is not tied to a person.
 
 If you need multi-user access control, put it in front of VPSGUI: nginx `auth_basic`, an
 authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access), or a VPN.
@@ -38,10 +38,30 @@ authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access), or a VPN.
 
 Accounts are real sign-in: scrypt-hashed passwords in a mode `0600` store, an HttpOnly SameSite=Strict
 session cookie, 12-hour in-memory sessions, and the shared failed-sign-in lockout. They decide who may
-open the console. They do **not** limit what a signed-in account can do: roles are labels the agent never
-checks, so every account can use the shell and the file manager, the same as the token. Treat each one as
-a root login. `vpsgui create <username>` (or `POST /api/v1/auth/accounts`, agent token required) adds one;
+open the console, and the account's **role** decides what the agent will do for it. The agent checks it on
+every request:
+
+| Role | May | Root-equivalent |
+|---|---|---|
+| `viewer` | Read monitoring data: telemetry, processes, service and container lists, health, topology. | No |
+| `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
+| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages. | **Yes** |
+| `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
+
+Writing files or installing packages is enough to take over the host, so `devops`, `admin` and `owner` are
+root-equivalent; `viewer` and `developer` cannot change a file, install anything, run a command or read a
+secret. Anything the table does not name needs `admin` or `owner`, so a new endpoint is closed to the lower
+roles until someone classifies it. The agent token is not a role and can do everything.
+
+`vpsgui create <username> --role <role>` (or `POST /api/v1/auth/accounts`, agent token required) adds one;
 see [[Authentication]].
+
+**The console does not hold the agent token.** After sign-in it uses the session cookie, which a script on
+the page cannot read. The token is typed once, to create the first account, and is not stored.
+
+**A cookie cannot be driven from another page.** A state-changing request on a session cookie must be JSON
+(or raw bytes for uploads), and a browser `Origin` must match the `Host` header's host and port, so another
+web app on a different port of the same host cannot use an operator's cookie.
 
 ## The terminal app
 

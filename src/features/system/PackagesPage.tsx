@@ -85,7 +85,7 @@ export function PackagesPage() {
       setLanguages([]);
       setLoadError(
         e instanceof ApiError && e.status === 401
-          ? 'Unauthorized - set a valid Agent Token under Settings to read installed packages.'
+          ? 'Your session has ended. Sign in again to read installed packages.'
           : `Could not reach the agent: ${e instanceof Error ? e.message : 'unknown error'}`
       );
     }

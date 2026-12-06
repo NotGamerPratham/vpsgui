@@ -34,11 +34,11 @@ describe('dockerService', () => {
     expect(result.error).toBeTruthy();
   });
 
-  it('explains a 401 as a missing agent token', async () => {
+  it('explains a 401 as an ended session', async () => {
     vi.stubGlobal('fetch', fetchReturning({ error: 'Unauthorized' }, { status: 401 }));
 
     const result = await dockerService.fetchImages();
-    expect(result.error).toMatch(/agent token/i);
+    expect(result.error).toMatch(/session has ended.*sign in/i);
   });
 
   it('reports a failed container action as unsuccessful', async () => {

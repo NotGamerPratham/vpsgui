@@ -37,7 +37,7 @@ const THREATS: Array<{ scenario: string; outcome: string; mitigation: string }> 
     scenario: 'Someone reaches the console without a token',
     outcome: 'They see the sign-in screen; every privileged call answers 401.',
     mitigation:
-      'Sign-in is real (scrypt-hashed passwords, lockout after repeated failures), but it is one password in front of a root-equivalent console. Put a VPN or authenticating proxy in front as well.',
+      'Sign-in is real (scrypt-hashed passwords, lockout after repeated failures), but a devops, admin or owner password is one password in front of a root-equivalent console. Put a VPN or authenticating proxy in front as well.',
   },
   {
     scenario: 'A symlink is planted inside an allowed file root',

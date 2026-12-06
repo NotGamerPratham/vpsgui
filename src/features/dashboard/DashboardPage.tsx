@@ -661,7 +661,7 @@ export function DashboardPage() {
                 <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
                   No metrics have been received from{' '}
                   <code className="text-foreground">/api/v1/system/telemetry</code> yet. Install the
-                  host agent on your Linux VPS or verify your token under Settings.
+                  host agent on your Linux VPS, or sign in again if your session has ended.
                 </p>
 
                 <div className="mt-5 flex w-full max-w-sm items-center justify-between gap-2 rounded-full border border-border/80 bg-card/80 px-4 py-2 text-xs">

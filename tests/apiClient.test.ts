@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { apiClient, ApiError, AGENT_TOKEN_STORAGE_KEY } from '../src/api/client';
+import { apiClient, ApiError, AGENT_TOKEN_STORAGE_KEY, clearLegacyAgentToken } from '../src/api/client';
 import { fetchReturning, fetchFailing, fetchHanging, FetchLike } from './helpers/fetchMock';
 
 afterEach(() => {
@@ -16,9 +16,86 @@ afterEach(() => {
 });
 
 describe('ApiClient', () => {
-  it('exposes the storage key the settings page writes the agent token to', () => {
-    // These two must stay in sync, or saving a token silently has no effect on requests.
+  it('names the key an earlier console saved the agent token under, so it can be deleted', () => {
     expect(AGENT_TOKEN_STORAGE_KEY).toBe('vpsgui_auth_token');
+  });
+
+  describe('the agent token is not the console\'s to hold', () => {
+    // A root-equivalent, never-expiring credential in localStorage is readable by any script that ever
+    // ran on this origin. The console authenticates with the HttpOnly session cookie instead.
+    const stubStorage = (initial: Record<string, string>) => {
+      const store = { ...initial };
+      vi.stubGlobal('localStorage', {
+        getItem: (k: string) => (k in store ? store[k] : null),
+        setItem: (k: string, v: string) => void (store[k] = v),
+        removeItem: (k: string) => void delete store[k],
+      });
+      return store;
+    };
+
+    it('never sends a token it finds in storage', async () => {
+      stubStorage({ [AGENT_TOKEN_STORAGE_KEY]: 'a-root-token-left-by-an-older-console' });
+      const fetchMock = fetchReturning({});
+      vi.stubGlobal('fetch', fetchMock);
+
+      await apiClient.get('/system/telemetry');
+      await apiClient.post('/docker/containers/action', { id: 'x', action: 'start' });
+      await apiClient.upload('/files/upload?path=/tmp/a', new Blob(['x']));
+      await apiClient.download('/files/download?path=/tmp/a').catch(() => {});
+
+      for (const call of fetchMock.mock.calls) {
+        const headers = JSON.stringify(call[1].headers ?? {});
+        expect(headers).not.toMatch(/authorization|bearer|root-token/i);
+      }
+    });
+
+    it('deletes a token an earlier console left behind', () => {
+      const store = stubStorage({ [AGENT_TOKEN_STORAGE_KEY]: 'left-behind', other: 'kept' });
+      clearLegacyAgentToken();
+      expect(store[AGENT_TOKEN_STORAGE_KEY]).toBeUndefined();
+      expect(store.other).toBe('kept');
+    });
+
+    it('does not throw where storage is unavailable', () => {
+      vi.stubGlobal('localStorage', {
+        getItem: () => {
+          throw new Error('denied');
+        },
+        removeItem: () => {
+          throw new Error('denied');
+        },
+      });
+      expect(() => clearLegacyAgentToken()).not.toThrow();
+    });
+
+    it('lets one call carry the token explicitly (creating the first account), and only that call', async () => {
+      const fetchMock = fetchReturning({});
+      vi.stubGlobal('fetch', fetchMock);
+
+      await apiClient.post('/auth/bootstrap', { username: 'a', password: 'b' }, undefined, { Authorization: 'Bearer typed-once' });
+      await apiClient.post('/auth/login', { username: 'a', password: 'b' });
+
+      expect((fetchMock.mock.calls[0][1].headers as Record<string, string>).Authorization).toBe('Bearer typed-once');
+      expect((fetchMock.mock.calls[1][1].headers as Record<string, string>).Authorization).toBeUndefined();
+    });
+  });
+
+  describe('state-changing requests always say they are JSON', () => {
+    // The agent refuses an unsafe request on a cookie that is not application/json, because a page on
+    // another port of the same host can forge a text/plain or form POST with no preflight.
+    it('sends Content-Type: application/json on every POST, bodyless or not, and on no GET', async () => {
+      const fetchMock = fetchReturning({});
+      vi.stubGlobal('fetch', fetchMock);
+
+      await apiClient.get('/system/telemetry');
+      await apiClient.post('/auth/logout', {});
+      await apiClient.post('/backups/create', undefined);
+
+      const type = (n: number) => (fetchMock.mock.calls[n][1].headers as Record<string, string>)['Content-Type'];
+      expect(type(0)).toBeUndefined();
+      expect(type(1)).toBe('application/json');
+      expect(type(2)).toBe('application/json');
+    });
   });
 
   it('parses a successful JSON response', async () => {

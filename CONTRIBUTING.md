@@ -36,7 +36,7 @@ npm run agent:start
 npm run dev
 ```
 
-The agent prints a token on first start. Paste it into **Settings → Agent Token**.
+The agent prints a token the first time it generates one. Open the console and create the first account; it asks for the token once.
 
 ## Before opening a PR
 

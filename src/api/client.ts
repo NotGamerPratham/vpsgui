@@ -2,8 +2,14 @@
  * REST API Client
  * Developed by NotGamerPratham (https://notgamerpratham.com)
  *
- * Thin fetch wrapper around the vpsgui-agent REST API. Every request carries the agent token
- * (configured under Settings) and is bounded by a timeout so a hung agent cannot wedge the UI.
+ * Thin fetch wrapper around the vpsgui-agent REST API, bounded by a timeout so a hung agent cannot
+ * wedge the UI.
+ *
+ * It authenticates with the HttpOnly session cookie the browser holds after sign-in, which this code
+ * cannot read. It does NOT hold the agent token: that is a root-equivalent, non-expiring credential,
+ * and keeping it in localStorage meant any script that ever ran on this origin could steal it. The
+ * token is typed once to create the first account (see `post`'s `headers`) and never stored. The CLI
+ * and SDKs keep using it.
  */
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -47,28 +53,40 @@ const getBaseUrl = (): string => {
   return 'http://localhost:46509/api/v1';
 };
 
-function readToken(): string | null {
+/**
+ * Remove an agent token an earlier version of the console saved in this browser.
+ *
+ * Safe to call any time; it is a no-op when there is nothing there or storage is unavailable.
+ */
+export function clearLegacyAgentToken(): void {
   try {
-    return localStorage.getItem(AGENT_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(AGENT_TOKEN_STORAGE_KEY);
   } catch (e) {
-    // Storage can throw in private-browsing or sandboxed contexts.
-    return null;
+    // Storage can throw in private-browsing or sandboxed contexts; nothing to clear then.
   }
 }
 
 class ApiClient {
   private baseUrl = getBaseUrl();
 
-  private getHeaders(hasBody: boolean): HeadersInit {
-    const token = readToken();
+  private getHeaders(method: string, extra?: Record<string, string>): HeadersInit {
     return {
-      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      // Every state-changing request says it is JSON, even with no body. The agent refuses an unsafe
+      // request on a cookie that is not JSON, because a page on another port of the same host can
+      // forge a plain-text or form POST without a preflight.
+      ...(method !== 'GET' && method !== 'HEAD' ? { 'Content-Type': 'application/json' } : {}),
       Accept: 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...extra,
     };
   }
 
-  private async request<T>(method: string, endpoint: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  private async request<T>(
+    method: string,
+    endpoint: string,
+    body?: unknown,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    headers?: Record<string, string>,
+  ): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -76,7 +94,7 @@ class ApiClient {
     try {
       response = await fetch(`${this.baseUrl}${endpoint}`, {
         method,
-        headers: this.getHeaders(body !== undefined),
+        headers: this.getHeaders(method, headers),
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
         // Never let a stale service-worker or browser cache stand in for live host state.
@@ -122,8 +140,12 @@ class ApiClient {
     return this.request<T>('GET', endpoint, undefined, timeoutMs);
   }
 
-  post<T>(endpoint: string, body: unknown, timeoutMs?: number): Promise<T> {
-    return this.request<T>('POST', endpoint, body, timeoutMs);
+  /**
+   * `headers` is for the one request that must carry the agent token: creating the first account. It
+   * is passed through for that call only and is never stored.
+   */
+  post<T>(endpoint: string, body: unknown, timeoutMs?: number, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>('POST', endpoint, body, timeoutMs, headers);
   }
 
   put<T>(endpoint: string, body: unknown, timeoutMs?: number): Promise<T> {
@@ -147,7 +169,6 @@ class ApiClient {
   async upload<T>(endpoint: string, file: Blob, timeoutMs = 10 * 60 * 1000): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const token = readToken();
 
     let response: Response;
     try {
@@ -156,7 +177,6 @@ class ApiClient {
         headers: {
           'Content-Type': 'application/octet-stream',
           Accept: 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: file,
         signal: controller.signal,
@@ -192,20 +212,18 @@ class ApiClient {
   /**
    * Fetch a binary response as a Blob.
    *
-   * A plain `<a href>` cannot be used for this: the agent requires the bearer token on every
-   * request and a link carries no headers, so the download would 401. Fetching here keeps the
-   * token attached and hands back bytes the caller can save.
+   * A plain `<a href>` would work with the session cookie, but fetching here lets a failure (a 403
+   * for a role that may not download, a 404) come back as a message instead of a blank tab, and hands
+   * back bytes the caller can save.
    */
   async download(endpoint: string, timeoutMs = 10 * 60 * 1000): Promise<Blob> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const token = readToken();
 
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}${endpoint}`, {
         method: 'GET',
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         signal: controller.signal,
         cache: 'no-store',
       });
@@ -234,11 +252,6 @@ class ApiClient {
     }
 
     return response.blob();
-  }
-
-  /** True when an agent token has been saved; used to explain 401s to the user. */
-  hasToken(): boolean {
-    return Boolean(readToken());
   }
 }
 

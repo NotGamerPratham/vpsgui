@@ -146,8 +146,8 @@ On first install a token is generated into `/opt/vpsgui/agent/agent.env` (mode `
 sudo cat /opt/vpsgui/agent/agent.env
 ```
 
-Open `http://<your-server>/` and paste it under **Settings → Agent Token**. The token is
-root-equivalent. Put the site behind TLS before signing in from anywhere but localhost:
+Open `http://<your-server>/` and create the first account; the page asks for it once and does not keep
+it. The token is root-equivalent. Put the site behind TLS before signing in from anywhere but localhost:
 `sudo certbot --nginx -d <your-domain>`.
 
 The RHEL family, SUSE and Arch install nginx stopped and disabled, so the setup step enables and

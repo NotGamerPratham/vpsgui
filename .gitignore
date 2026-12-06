@@ -82,3 +82,11 @@ __pycache__/
 # Windows reserved device name. A stray `> nul` / `2>nul` run from Git Bash creates a real file with
 # this name that git cannot index ("short read while indexing nul"), which breaks `git add .`.
 nul
+
+# A stray download dropped in the repo (a 9.8 MB GitKraken CLI zip was committed once). Anything a
+# person parks in an archive-*/ folder stays local.
+archive-*/
+
+# Tool state that belongs to one person's machine, not to the project.
+.claude/data/
+.claude/settings.local.json

@@ -219,8 +219,8 @@ do_configure() {
   firewall_hint
   if [ "${FRESH}" = 1 ]; then
     echo ""
-    echo "vpsgui is installed. Open http://<this-server>/ and paste the agent token under"
-    echo "Settings -> Agent Token. Read it with:"
+    echo "vpsgui is installed. Open http://<this-server>/ and create the first account;"
+    echo "it asks for the agent token once. Read the token with:"
     echo "  sudo cat ${ENV_FILE}"
     echo ""
     echo "The token is a root-equivalent credential. Put the site behind TLS before you sign in"

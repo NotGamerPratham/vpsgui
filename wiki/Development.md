@@ -27,7 +27,7 @@ In another, the console. Vite listens on port 3001 and proxies `/api/v1` to the 
 npm run dev
 ```
 
-Open the console and paste the token under **Settings → Agent Token**.
+Open the console and create the first account; it asks for the agent token once.
 
 ## Commands
 

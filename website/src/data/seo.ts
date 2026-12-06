@@ -168,6 +168,21 @@ export const routeSeo: RouteSeo[] = [
     ],
   },
   {
+    path: '/download',
+    title: 'Download VPSGUI Terminal for desktop and mobile',
+    description:
+      'Get the VPSGUI Terminal SSH app from GitHub releases, pick your platform, and see exactly which builds exist and which do not.',
+    canonical: `${SITE_URL}/download`,
+    changefreq: 'weekly',
+    priority: '0.8',
+    jsonLd: [
+      breadcrumb([
+        { name: 'Home', path: '/' },
+        { name: 'Download', path: '/download' },
+      ]),
+    ],
+  },
+  {
     path: '/security',
     title: 'Security model - what VPSGUI protects and what it does not',
     description:

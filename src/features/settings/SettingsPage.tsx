@@ -1,34 +1,13 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Settings, Palette, Globe, Key } from 'lucide-react';
 import { Card } from '../../components/ui/card';
-import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
 import { useUIStore } from '../../store/useUIStore';
 import { themeCatalog } from '../../design-system/tokens';
 import { LanguageCode } from '../../i18n';
-import { resumeTelemetryPolling } from '../../services/telemetryPoller';
 
-const AGENT_TOKEN_KEY = 'vpsgui_auth_token';
 
 export function SettingsPage() {
   const { theme, setTheme, language, setLanguage } = useUIStore();
-  const [agentToken, setAgentToken] = useState(() => localStorage.getItem(AGENT_TOKEN_KEY) || '');
-  const [tokenSaved, setTokenSaved] = useState(false);
-
-  const handleSaveToken = () => {
-    if (agentToken.trim()) {
-      localStorage.setItem(AGENT_TOKEN_KEY, agentToken.trim());
-    } else {
-      localStorage.removeItem(AGENT_TOKEN_KEY);
-    }
-    setTokenSaved(true);
-    setTimeout(() => setTokenSaved(false), 2000);
-    // Telemetry polling halts itself when the agent rejects the token, so that a stale
-    // credential cannot keep re-arming the agent's failed-auth lockout. Saving a new token
-    // is the event that makes retrying worthwhile again.
-    resumeTelemetryPolling();
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-border/50 pb-4">
@@ -91,46 +70,19 @@ export function SettingsPage() {
           </div>
         </Card>
 
-        {/* Agent Token */}
-        <Card className="bg-card/70 border-border/70 p-5 space-y-4 md:col-span-2">
+        {/* The agent token is deliberately not stored by the console. */}
+        <Card className="bg-card/70 border-border/70 p-5 space-y-3 md:col-span-2">
           <div className="flex items-center space-x-2 border-b border-border pb-3">
             <Key className="h-4 w-4 text-primary" />
-            <h3 className="font-bold text-sm text-foreground">Agent Token</h3>
+            <h3 className="font-bold text-sm text-foreground">Agent token</h3>
           </div>
-
           <p className="text-xs text-muted-foreground">
-            The vpsgui-agent daemon prints a token to its logs on install/startup (also saved to{' '}
-            <code className="font-mono text-[11px]">agent/.agent-token</code>). Paste it here to authorize
-            terminal command execution and Docker/service start, stop, and restart actions.
+            You are signed in with an account, so this console does not need the agent token and does not
+            keep one. It is root-equivalent and never expires, so it is kept out of the browser, where any
+            script that ever ran on this page could read it. Use it only for the{' '}
+            <code className="font-mono text-[11px]">vpsgui</code> command and the SDKs, and to create the
+            first account. It is in <code className="font-mono text-[11px]">/opt/vpsgui/agent/agent.env</code>.
           </p>
-
-          {/* A bare password input outside a <form> makes browsers log a DOM warning and breaks
-              password-manager association; the field also had no label and no submit-on-Enter. */}
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSaveToken();
-            }}
-          >
-            <label htmlFor="vpsgui-agent-token" className="sr-only">
-              Agent token
-            </label>
-            <Input
-              id="vpsgui-agent-token"
-              name="vpsgui-agent-token"
-              type="password"
-              value={agentToken}
-              onChange={(e) => setAgentToken(e.target.value)}
-              placeholder="Paste agent token..."
-              autoComplete="off"
-              spellCheck={false}
-              className="text-xs bg-card font-mono flex-1"
-            />
-            <Button type="submit" size="sm" className="text-xs shrink-0">
-              {tokenSaved ? 'Saved' : 'Save'}
-            </Button>
-          </form>
         </Card>
       </div>
     </div>
