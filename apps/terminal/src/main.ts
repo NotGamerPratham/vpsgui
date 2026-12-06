@@ -1,4 +1,5 @@
 import { asConnectError, loadApi } from './api';
+import { mountSponsor, mountUpdate } from './chrome';
 import { hostKeyDialog } from './dialogs';
 import { $, h, icon, LITE, toast } from './dom';
 import { mountKeybar } from './keybar';
@@ -7,6 +8,8 @@ import { Sessions } from './session';
 import { applyChrome, themeById } from './themes';
 import './style.css';
 
+type View = 'home' | 'term';
+
 async function main(): Promise<void> {
   if (LITE) document.documentElement.dataset.lite = '';
 
@@ -14,39 +17,59 @@ async function main(): Promise<void> {
   let theme = themeById((await api.settings()).theme);
   applyChrome(theme);
 
+  // The start page lists hosts, and the terminal view is the only place with a side panel. Opening a
+  // session shows the terminal; closing the last one, or the home button, shows the start page.
+  let view: View = 'home';
+  let known = 0;
+  const setView = (next: View) => {
+    view = next;
+    document.body.dataset.view = next;
+    document.body.classList.remove('panel-open');
+    if (next === 'term') requestAnimationFrame(() => sessions.refit());
+  };
+  document.body.dataset.view = view;
+
   const stage = $('#stage');
   const sessions = new Sessions(api, $('#term'), $('#tabs'), theme.terminal, () => {
     keybar.sync();
-    panel.refresh();
-    $('#empty').hidden = sessions.list.length > 0;
+    home.refresh();
+    side.refresh();
+    if (sessions.list.length === 0) setView('home');
+    else if (sessions.list.length > known) setView('term');
+    known = sessions.list.length;
   });
   const keybar = mountKeybar($('#keybar'), sessions);
 
-  const panel = new Panel($('#panel'), {
+  const deps = {
     api,
     sessions,
     theme: () => theme.id,
-    setTheme: (id) => {
+    setTheme: (id: string) => {
       theme = themeById(id);
       applyChrome(theme);
       sessions.setTheme(theme.terminal);
       void api.setTheme(theme.id);
+      home.refresh();
+      side.refresh();
     },
-  });
+    onOpened: () => setView('term'),
+  };
+  const home = new Panel($('#home-panel'), deps);
+  const side = new Panel($('#panel'), deps);
 
-  // The typed hint on the empty screen.
-  const hint = $('#hint');
-  const text = matchMedia('(max-width: 820px)').matches ? 'open the panel, pick a host' : 'pick a host on the right';
-  hint.textContent = text;
-  hint.style.setProperty('--n', String(text.length));
+  mountSponsor($('#sponsor'), api);
+  mountUpdate($('#update') as HTMLButtonElement, api);
 
-  // Panel toggle: docked on a wide window, a bottom sheet on a narrow one.
+  const homeBtn = $('#homebtn');
+  homeBtn.append(icon('home', 18));
+  homeBtn.addEventListener('click', () => setView('home'));
+
+  // Side panel toggle: docked on a wide window, a bottom sheet on a narrow one.
   const toggle = $('#toggle');
   toggle.append(icon('panel', 18));
   toggle.addEventListener('click', () => {
     const narrow = matchMedia('(max-width: 820px)').matches;
     document.body.classList.toggle(narrow ? 'panel-open' : 'panel-collapsed');
-    // The terminal's width changes with a docked panel; refit once the next frame has laid out.
     requestAnimationFrame(() => sessions.refit());
   });
   // Tapping the terminal on a phone closes an open sheet.
@@ -59,11 +82,11 @@ async function main(): Promise<void> {
   await api.onClosed((e) => sessions.closed(e.id, e.reason));
 
   try {
-    await panel.load();
+    await Promise.all([home.load(), side.load()]);
   } catch (e) {
     toast(asConnectError(e).message);
   }
-  $('#empty').hidden = false;
+  void view;
   stage.append(h('span', { class: 'ready' }));
 }
 

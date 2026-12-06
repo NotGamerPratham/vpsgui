@@ -84,23 +84,17 @@ pub enum StoreError {
     Invalid(String),
 }
 
-/// A starter set so the Snippets tab is useful on first launch. Nothing destructive, and only
-/// written when the file does not exist yet, so deleting them sticks.
-fn starter_snippets() -> Vec<Snippet> {
-    let s = |name: &str, command: &str| Snippet {
-        id: uuid::Uuid::new_v4().to_string(),
-        name: name.into(),
-        command: command.into(),
-    };
-    vec![
-        s("Check Specs", "uname -a && free -h && df -h /"),
-        s("Update System", "apt update && apt upgrade -y"),
-        s("Who Is Logged In", "w"),
-        s("Docker Containers", "docker ps -a"),
-        s("Listening Ports", "ss -tlnp"),
-        s("Failed Services", "systemctl --failed"),
-    ]
-}
+/// Versions up to 0.1.0 seeded these six snippets on first launch. There are no default snippets any
+/// more, so a snippet that is still exactly one of them (same name and same command, so never one
+/// the person wrote or edited) is removed once on startup.
+const LEGACY_STARTERS: [(&str, &str); 6] = [
+    ("Check Specs", "uname -a && free -h && df -h /"),
+    ("Update System", "apt update && apt upgrade -y"),
+    ("Who Is Logged In", "w"),
+    ("Docker Containers", "docker ps -a"),
+    ("Listening Ports", "ss -tlnp"),
+    ("Failed Services", "systemctl --failed"),
+];
 
 pub struct Store {
     dir: PathBuf,
@@ -113,10 +107,25 @@ impl Store {
         let dir = dir.into();
         fs::create_dir_all(&dir).map_err(|source| StoreError::Io { path: dir.display().to_string(), source })?;
         let store = Store { dir, lock: Mutex::new(()) };
-        if !store.path("snippets").exists() {
-            store.write("snippets", &starter_snippets())?;
-        }
+        store.drop_legacy_starters()?;
         Ok(store)
+    }
+
+    fn drop_legacy_starters(&self) -> Result<(), StoreError> {
+        let _guard = self.lock.lock().unwrap_or_else(|p| p.into_inner());
+        if !self.path("snippets").exists() {
+            return Ok(());
+        }
+        let all: Vec<Snippet> = self.read("snippets");
+        let kept: Vec<Snippet> = all
+            .iter()
+            .filter(|s| !LEGACY_STARTERS.iter().any(|(n, c)| s.name == *n && s.command == *c))
+            .cloned()
+            .collect();
+        if kept.len() != all.len() {
+            self.write("snippets", &kept)?;
+        }
+        Ok(())
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -320,16 +329,21 @@ mod tests {
     }
 
     #[test]
-    fn first_launch_gets_starter_snippets_and_deleting_them_sticks() {
+    fn a_new_install_has_no_snippets_and_old_starters_are_removed_but_yours_are_kept() {
         let (store, dir) = temp_store();
-        let first = store.snippets();
-        assert!(first.len() >= 4);
-        for s in &first {
-            store.delete_snippet(&s.id).unwrap();
-        }
-        // A second launch must not bring them back.
+        assert!(store.snippets().is_empty());
+
+        // What 0.1.0 wrote, plus one the person made, and one starter they edited.
+        let starter = |n: &str, c: &str| Snippet { id: uuid::Uuid::new_v4().to_string(), name: n.into(), command: c.into() };
+        let mine = starter("Mine", "ls -la");
+        let edited = starter("Check Specs", "uname -a");
+        store
+            .write("snippets", &vec![starter("Check Specs", "uname -a && free -h && df -h /"), starter("Update System", "apt update && apt upgrade -y"), mine.clone(), edited.clone()])
+            .unwrap();
+
         let again = Store::new(&dir).unwrap();
-        assert!(again.snippets().is_empty());
+        let ids: Vec<String> = again.snippets().into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![mine.id, edited.id]);
         fs::remove_dir_all(dir).ok();
     }
 

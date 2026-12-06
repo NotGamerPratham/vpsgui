@@ -8,12 +8,20 @@
   </head>
   <body>
     <div id="app">
+      <section id="home" aria-label="Start">
+        <header class="home-bar">
+          <h1 class="home-title"><span class="who">vpsgui</span><span class="dollar">$</span> terminal</h1>
+          <button id="update" type="button" class="updatebtn"></button>
+        </header>
+        <div id="home-panel"></div>
+        <div id="sponsor" class="sponsor"></div>
+      </section>
       <main id="stage">
-        <div id="tabs" hidden></div>
-        <div id="term"></div>
-        <div id="empty">
-          <p class="prompt"><span class="who">you@vpsgui</span><span class="sep">:</span><span class="dir">~</span><span class="dollar">$</span> <span class="typed" id="hint"></span><span class="caret"></span></p>
+        <div id="bar">
+          <button id="homebtn" type="button" class="iconbtn" aria-label="Back to hosts" title="Hosts"></button>
+          <div id="tabs" hidden></div>
         </div>
+        <div id="term"></div>
         <div id="keybar" hidden></div>
         <div id="sweep" aria-hidden="true"></div>
       </main>

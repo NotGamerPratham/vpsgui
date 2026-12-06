@@ -2,6 +2,8 @@ import {
   createElement,
   Braces,
   Clock,
+  Download,
+  House,
   CornerDownLeft,
   Palette,
   PanelRight,
@@ -31,6 +33,8 @@ const ICONS = {
   server: Server,
   enter: CornerDownLeft,
   unplug: Unplug,
+  home: House,
+  download: Download,
 } as const;
 
 export type IconName = keyof typeof ICONS;

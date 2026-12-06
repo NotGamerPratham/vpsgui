@@ -67,3 +67,44 @@ export function applyCtrl(data: string): string {
 export function toBytes(text: string): number[] {
   return Array.from(new TextEncoder().encode(text));
 }
+
+// ---- updates ---------------------------------------------------------------------------------
+
+export const RELEASES_URL = 'https://github.com/NotGamerPratham/vpsgui/releases';
+
+/** True when `a` is a newer x.y.z than `b`. Anything that is not three plain numbers is never newer. */
+export function isNewer(a: string, b: string): boolean {
+  const parse = (v: string) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null);
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+interface ReleaseInfo {
+  tag_name: string;
+  draft?: boolean;
+  prerelease?: boolean;
+}
+
+/** The newest published terminal-v* release, as a bare version. GitHub lists newest first. */
+export function latestTerminalVersion(releases: ReleaseInfo[]): string | null {
+  const found = releases.find((r) => !r.draft && !r.prerelease && /^terminal-v\d+\.\d+\.\d+$/.test(r.tag_name));
+  return found ? found.tag_name.slice('terminal-v'.length) : null;
+}
+
+/**
+ * Where to send someone to get `version` on this device. A direct file where the file name is known
+ * (Windows and Linux installers are one per platform), otherwise the release page: a Mac needs to
+ * choose between the Apple silicon and Intel disk image, which a web view cannot tell apart.
+ */
+export function installerUrl(userAgent: string, version: string): string {
+  const tag = `terminal-v${version}`;
+  const base = `${RELEASES_URL}/download/${tag}/`;
+  if (/Android|iPhone|iPad|iPod/.test(userAgent)) return `${RELEASES_URL}/tag/${tag}`;
+  if (/Windows/.test(userAgent)) return `${base}VPSGUI.Terminal_${version}_x64-setup.exe`;
+  if (/Mac/.test(userAgent)) return `${RELEASES_URL}/tag/${tag}`;
+  if (/Linux|X11/.test(userAgent)) return `${base}VPSGUI.Terminal_${version}_amd64.AppImage`;
+  return `${RELEASES_URL}/tag/${tag}`;
+}

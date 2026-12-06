@@ -136,6 +136,27 @@ fn host_key_decision(state: State<'_, AppState>, request_id: String, trust: bool
     state.sessions.answer_host_key(&request_id, trust);
 }
 
+/// Opens a link in the system browser. Only the sponsor's site and this project's GitHub pages are
+/// allowed, so a page loaded into the window cannot use this to open anything else.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 2] = ["https://ngpcloud.in", "https://github.com/NotGamerPratham/vpsgui/"];
+    let ok = ALLOWED.iter().any(|p| url == p.trim_end_matches('/') || url.starts_with(p));
+    if !ok || url.chars().any(|c| c.is_control() || c == ' ' || c == '"' || c == '^' || c == '&' || c == '|') {
+        return Err("That link is not allowed.".into());
+    }
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("explorer.exe").arg(&url).status();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(&url).status();
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android"), not(target_os = "ios")))]
+    let status = std::process::Command::new("xdg-open").arg(&url).status();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let status: std::io::Result<std::process::ExitStatus> = Err(std::io::Error::other("not available on this platform"));
+    // explorer.exe reports 1 even when it opened the page, so only a failure to start counts.
+    status.map(|_| ()).map_err(text)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -161,6 +182,7 @@ pub fn run() {
             ssh_resize,
             ssh_close,
             host_key_decision,
+            open_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VPSGUI Terminal");

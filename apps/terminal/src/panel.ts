@@ -20,6 +20,8 @@ interface Deps {
   sessions: Sessions;
   theme: () => string;
   setTheme: (id: string) => void;
+  /** A host was picked: the window should show the terminal. */
+  onOpened?: () => void;
 }
 
 /** The right-hand panel: hosts, snippets, history, themes. Small lists, so each view is simply redrawn. */
@@ -216,7 +218,10 @@ export class Panel {
         break;
       }
       case 'connect':
-        if (host) void this.d.sessions.open(host).then(() => this.refresh());
+        if (host) {
+          this.d.onOpened?.();
+          void this.d.sessions.open(host).then(() => this.refresh());
+        }
         document.body.classList.remove('panel-open');
         break;
       case 'new-snippet': {

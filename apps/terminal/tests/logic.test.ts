@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyCtrl, filterHosts, filterSnippets, hostLabel, recentHosts, snippetKeystrokes, timeAgo, toBytes } from '../src/logic';
+import { applyCtrl, installerUrl, isNewer, latestTerminalVersion, filterHosts, filterSnippets, hostLabel, recentHosts, snippetKeystrokes, timeAgo, toBytes } from '../src/logic';
 import { DEFAULT_THEME, THEMES, themeById } from '../src/themes';
 import type { Host, Snippet } from '../src/types';
 
@@ -119,5 +119,38 @@ describe('themes', () => {
 
   it('paints the terminal background the same as the window, so there is no seam', () => {
     for (const t of THEMES) expect(t.terminal.background, t.id).toBe(t.chrome.bg);
+  });
+});
+
+describe('updates', () => {
+  it('compares versions numerically, not as text', () => {
+    expect(isNewer('0.1.1', '0.1.0')).toBe(true);
+    expect(isNewer('0.10.0', '0.9.0')).toBe(true);
+    expect(isNewer('1.0.0', '0.99.99')).toBe(true);
+    expect(isNewer('0.1.0', '0.1.0')).toBe(false);
+    expect(isNewer('0.0.9', '0.1.0')).toBe(false);
+    expect(isNewer('latest', '0.1.0')).toBe(false);
+    expect(isNewer('0.2.0-rc1', '0.1.0')).toBe(false);
+  });
+
+  it('takes the newest published terminal release and ignores drafts, prereleases and the console', () => {
+    const list = [
+      { tag_name: 'terminal-v0.3.0', draft: true },
+      { tag_name: 'v1.9.0' },
+      { tag_name: 'terminal-v0.2.0-beta', prerelease: true },
+      { tag_name: 'terminal-v0.2.0' },
+      { tag_name: 'terminal-v0.1.0' },
+    ];
+    expect(latestTerminalVersion(list)).toBe('0.2.0');
+    expect(latestTerminalVersion([{ tag_name: 'v1.9.0' }])).toBeNull();
+    expect(latestTerminalVersion([])).toBeNull();
+  });
+
+  it('links the installer for the device, or the release page when it cannot tell', () => {
+    const win = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+    expect(installerUrl(win, '0.2.0')).toBe('https://github.com/NotGamerPratham/vpsgui/releases/download/terminal-v0.2.0/VPSGUI.Terminal_0.2.0_x64-setup.exe');
+    expect(installerUrl('Mozilla/5.0 (X11; Linux x86_64)', '0.2.0')).toMatch(/_amd64\.AppImage$/);
+    expect(installerUrl('Mozilla/5.0 (Macintosh; Intel Mac OS X)', '0.2.0')).toBe('https://github.com/NotGamerPratham/vpsgui/releases/tag/terminal-v0.2.0');
+    expect(installerUrl('Mozilla/5.0 (Linux; Android 14)', '0.2.0')).toMatch(/\/tag\/terminal-v0\.2\.0$/);
   });
 });
