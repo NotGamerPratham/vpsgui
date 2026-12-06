@@ -13,6 +13,8 @@ export default defineConfig({
   // This app is plain CSS. An empty inline PostCSS config stops Vite walking up to the repository
   // root and running this app's styles through the console's Tailwind setup.
   css: { postcss: { plugins: [] } },
-  server: { port: 5173, strictPort: true, host: true },
+  // Cargo writes and locks files under src-tauri/target while it builds; watching them crashes the
+  // dev server on Windows (EBUSY).
+  server: { port: 5173, strictPort: true, host: true, watch: { ignored: ['**/src-tauri/**'] } },
   build: { target: 'es2022', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 900 },
 });

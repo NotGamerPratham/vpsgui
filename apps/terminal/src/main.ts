@@ -218,6 +218,9 @@ async function main(): Promise<void> {
         case 'reconnect':
           sessions.reconnect();
           break;
+        case 'duplicate':
+          if (s && view === 'term') sessions.duplicate(s);
+          break;
         case 'copy': {
           const sel = s?.term.getSelection();
           if (sel) void copyText(sel).then(() => toast('Copied.'));
@@ -232,8 +235,12 @@ async function main(): Promise<void> {
           }
           break;
         case 'search':
-          setView('home');
-          home.startSearch();
+          if (s && view === 'term') {
+            sessions.find();
+          } else {
+            setView('home');
+            home.startSearch();
+          }
           break;
         case 'schedule':
           if (s) scheduleDialog(s, scheduler);

@@ -1,0 +1,38 @@
+declare module 'p5.brush/standalone' {
+  type Color = string | number;
+  export const DEGREES: string;
+  export const RADIANS: string;
+  export function load(canvas: HTMLCanvasElement | OffscreenCanvas): void;
+  export function scaleBrushes(n: number): void;
+  export function angleMode(mode: string): void;
+  export function seed(n: number): void;
+  export function noiseSeed(n: number): void;
+  export function clear(color?: Color): void;
+  export function render(): void;
+  export function push(): void;
+  export function pop(): void;
+  export function translate(x: number, y: number): void;
+  export function rotate(a: number): void;
+  export function scale(x: number, y?: number): void;
+  export function set(name: string, color: Color, weight?: number): void;
+  export function pick(name: string): void;
+  export function stroke(color: Color): void;
+  export function noStroke(): void;
+  export function strokeWeight(w: number): void;
+  export function fill(color: Color, opacity?: number): void;
+  export function noFill(): void;
+  export function fillBleed(strength: number, direction?: string): void;
+  export function fillTexture(textureStrength?: number, borderIntensity?: number): void;
+  export function wash(color: Color, opacity?: number): void;
+  export function noWash(): void;
+  export function hatch(dist: number, angle: number, options?: Record<string, unknown>): void;
+  export function noHatch(): void;
+  export function field(name: string): void;
+  export function noField(): void;
+  export function line(x1: number, y1: number, x2: number, y2: number): void;
+  export function flowLine(x: number, y: number, length: number, dir: number): void;
+  export function spline(points: number[][], curvature?: number): void;
+  export function rect(x: number, y: number, w: number, h: number, mode?: string): void;
+  export function circle(x: number, y: number, r: number, irregularity?: boolean): void;
+  export function polygon(points: number[][]): void;
+}

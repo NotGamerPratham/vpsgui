@@ -45,6 +45,10 @@ pub struct ConnectArgs {
     /// Set by the window so it can show this attempt's connection log as it happens.
     #[serde(default)]
     pub trace_id: Option<String>,
+    /// Open this shell on a connection already signed in to the same host, when there is one: a new
+    /// tab in a moment, with no second sign-in.
+    #[serde(default)]
+    pub reuse: bool,
 }
 
 /// Credentials passed to either SSH or standalone SFTP authentication.
@@ -743,20 +747,29 @@ pub async fn open(
         .host(&args.host_id)
         .ok_or_else(|| ConnectError::new("other", "That host no longer exists."))?;
 
-    let handle = connect_handle(
-        ui.clone(),
-        store.clone(),
-        sessions.clone(),
-        &host,
-        AuthCreds {
-            password: args.password.as_deref(),
-            key_pem: args.key_pem.as_deref(),
-            passphrase: args.passphrase.as_deref(),
-            trace: args.trace_id.as_deref(),
-        },
-    )
-    .await?;
     let trace = Trace::new(ui.clone(), args.trace_id.as_deref());
+    let shared = if args.reuse { sessions.handle_for_host(&host.id).filter(|h| !h.is_closed()) } else { None };
+    let handle = match shared {
+        Some(h) => {
+            trace.step(format!("Reusing the open connection to {} (no new sign-in)", host.name));
+            h
+        }
+        None => {
+            connect_handle(
+                ui.clone(),
+                store.clone(),
+                sessions.clone(),
+                &host,
+                AuthCreds {
+                    password: args.password.as_deref(),
+                    key_pem: args.key_pem.as_deref(),
+                    passphrase: args.passphrase.as_deref(),
+                    trace: args.trace_id.as_deref(),
+                },
+            )
+            .await?
+        }
+    };
     trace.step(format!("Opening a shell ({}x{}, xterm-256color)", args.cols, args.rows));
 
     let mut channel = handle
@@ -1124,7 +1137,7 @@ mod tests {
     }
 
     fn args(host: &Host, password: Option<&str>) -> ConnectArgs {
-        ConnectArgs { host_id: host.id.clone(), password: password.map(String::from), key_pem: None, passphrase: None, cols: 100, rows: 30, trace_id: Some("trace-1".into()) }
+        ConnectArgs { host_id: host.id.clone(), password: password.map(String::from), key_pem: None, passphrase: None, cols: 100, rows: 30, trace_id: Some("trace-1".into()), reuse: false }
     }
 
     async fn until(what: &str, mut cond: impl FnMut() -> bool) {
@@ -1435,6 +1448,39 @@ mod tests {
         let (sink, _o) = output();
         let e = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&target, Some("pw-ok")), sink).await.unwrap_err();
         assert!(e.message.contains("needs a saved key"), "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn a_duplicate_tab_reuses_the_signed_in_connection() {
+        let r = rig(true, AuthKind::Password, None).await;
+        let (sink, out) = output();
+        let first = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&r.host, Some("pw-ok")), sink).await.map_err(|e| e.message).unwrap();
+        until("first greeting", || text(&out).contains("ready")).await;
+
+        // No password this time: only an open connection can make this work.
+        let (sink2, out2) = output();
+        let mut a = args(&r.host, None);
+        a.reuse = true;
+        let second = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), a, sink2).await.map_err(|e| e.message).expect("reuse");
+        until("second greeting", || text(&out2).contains("ready")).await;
+        assert_ne!(first, second);
+        assert!(r.ui.log.lock().unwrap().iter().any(|l| l.contains("Reusing the open connection")));
+        // Only one host-key question, for the first connection.
+        assert_eq!(r.ui.prompts.lock().unwrap().len(), 1);
+
+        // Each tab is its own shell: closing one leaves the other working.
+        r.sessions.close(&first);
+        until("first closed", || !r.ui.closed.lock().unwrap().is_empty()).await;
+        r.sessions.write(&second, b"still\r".to_vec()).unwrap();
+        until("second echo", || text(&out2).contains("still\r")).await;
+        r.sessions.close(&second);
+
+        // With nothing open, reuse falls back to a fresh sign-in, which needs the password.
+        until("second closed", || r.ui.closed.lock().unwrap().len() == 2).await;
+        let (sink3, _o3) = output();
+        let mut a = args(&r.host, None);
+        a.reuse = true;
+        assert_eq!(open(r.ui.clone(), r.store.clone(), r.sessions.clone(), a, sink3).await.unwrap_err().code, "auth");
     }
 
     #[tokio::test]

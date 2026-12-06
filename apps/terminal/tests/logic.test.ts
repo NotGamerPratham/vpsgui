@@ -348,6 +348,14 @@ describe('shortcuts', () => {
     expect(matchShortcut(k('T', { ctrlKey: true, shiftKey: true, code: 'KeyT' }), true)).toBeNull();
   });
 
+  it('opens another tab on the host with Mod+Shift+D, and finds with Mod+Shift+F', () => {
+    expect(matchShortcut(k('D', { ctrlKey: true, shiftKey: true, code: 'KeyD' }), false)).toBe('duplicate');
+    expect(matchShortcut(k('D', { metaKey: true, shiftKey: true, code: 'KeyD' }), true)).toBe('duplicate');
+    expect(matchShortcut(k('F', { ctrlKey: true, shiftKey: true, code: 'KeyF' }), false)).toBe('search');
+    // Ctrl+D alone is the shell's end-of-input and must reach it.
+    expect(matchShortcut(k('d', { ctrlKey: true, code: 'KeyD' }), false)).toBeNull();
+  });
+
   it('never takes a key the shell needs', () => {
     for (const key of ['c', 'w', 'r', 'd', 'z', 'l', 'a', 'e', 'u', 'k']) {
       expect(matchShortcut(k(key, { ctrlKey: true, code: `Key${key.toUpperCase()}` }), false)).toBeNull();

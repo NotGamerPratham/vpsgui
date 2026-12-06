@@ -1,4 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
@@ -21,6 +22,10 @@ export class Session {
   state: SessionState = 'connecting';
   readonly term: Terminal;
   readonly fit = new FitAddon();
+  readonly search = new SearchAddon();
+  private findEl: HTMLElement | null = null;
+  private menuEl: HTMLElement | null = null;
+  private menuOff: (() => void) | null = null;
   readonly el: HTMLElement;
 
   private chunks: Uint8Array[] = [];
@@ -65,6 +70,7 @@ export class Session {
       smoothScrollDuration: 0,
     });
     this.term.loadAddon(this.fit);
+    this.term.loadAddon(this.search);
     this.term.open(this.el);
 
     this.term.onSelectionChange(() => {
@@ -262,12 +268,157 @@ export class Session {
   }
 
   say(message: string, color: 'red' | 'dim' = 'dim'): void {
+    // Output still waiting for the next frame came first: write it before the note, or a server's
+    // last words ("logout") land under "[connection closed]".
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.flush();
+    }
     const code = color === 'red' ? '31' : '2';
     this.term.write(`\r\n\x1b[${code}m${message}\x1b[0m\r\n`);
   }
 
+  /** A bar across the bottom: the session ended. Reconnect or close, instead of a dead tab. */
+  showEnded(reason: string | null, actions: { reconnect: () => void; close: () => void }): void {
+    this.clearFailure();
+    const again = h('button', { type: 'button', class: 'primary', text: 'Reconnect' });
+    again.addEventListener('click', () => actions.reconnect());
+    const close = h('button', { type: 'button', class: 'ghost', text: 'Close tab' });
+    close.addEventListener('click', () => actions.close());
+    this.failEl = h(
+      'div',
+      { class: 'sess-fail sess-ended', role: 'status', 'data-code': reason ? 'lost' : 'ended' },
+      h('div', { class: 'sess-fail-head' }, icon(reason ? 'warning' : 'unplug', 18), h('strong', { text: reason ? 'Disconnected' : 'Session ended' })),
+      h('p', { class: 'sess-fail-msg', text: reason ?? `The shell on ${this.host.name} exited.` }),
+      h('div', { class: 'sess-fail-acts' }, again, close),
+    );
+    this.el.append(this.failEl);
+  }
+
+  /** Find in this tab's output (and scrollback). Enter: next, Shift+Enter: previous, Esc: close. */
+  showFind(): void {
+    if (this.findEl) {
+      this.findEl.querySelector<HTMLInputElement>('input')?.select();
+      return;
+    }
+    const field = h('input', { type: 'search', placeholder: 'Find in output', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Find in output' }) as HTMLInputElement;
+    const count = h('span', { class: 'find-count', 'aria-live': 'polite' });
+    const opts = { decorations: { matchOverviewRuler: '#8a8a8a', activeMatchColorOverviewRuler: '#39e85f', matchBackground: '#3a3a1a', matchBorder: '#6b6b2a', activeMatchBackground: '#1d5c2c', activeMatchBorder: '#39e85f' } };
+    const next = (back = false) => {
+      const q = field.value;
+      if (!q) return;
+      const found = back ? this.search.findPrevious(q, opts) : this.search.findNext(q, opts);
+      if (!found) count.textContent = 'No matches';
+    };
+    const sub = this.search.onDidChangeResults(({ resultIndex, resultCount }) => {
+      count.textContent = resultCount ? `${resultIndex + 1} of ${resultCount}` : 'No matches';
+    });
+    const close = () => {
+      sub.dispose();
+      this.search.clearDecorations();
+      this.findEl?.remove();
+      this.findEl = null;
+      this.term.focus();
+    };
+    field.addEventListener('input', () => {
+      if (field.value) this.search.findNext(field.value, { ...opts, incremental: true });
+      else {
+        this.search.clearDecorations();
+        count.textContent = '';
+      }
+    });
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        next(e.shiftKey);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    });
+    const btn = (label: string, name: 'arrowUp' | 'close', fn: () => void, flip = false) => {
+      const b = h('button', { type: 'button', class: 'iconbtn', 'aria-label': label, title: label }, icon(name, 15));
+      if (flip) b.classList.add('flip');
+      b.addEventListener('click', fn);
+      return b;
+    };
+    this.findEl = h(
+      'div',
+      { class: 'find-bar', role: 'search' },
+      field,
+      count,
+      btn('Previous match (Shift+Enter)', 'arrowUp', () => next(true)),
+      btn('Next match (Enter)', 'arrowUp', () => next(false), true),
+      btn('Close (Esc)', 'close', close),
+    );
+    this.el.append(this.findEl);
+    field.focus();
+  }
+
+  /** Right-click menu: copy, paste, select all, find, clear, and a second tab on this host. */
+  showMenu(x: number, y: number, extra: { duplicate: () => void }): void {
+    this.hideMenu();
+    const sel = this.term.getSelection();
+    const item = (label: string, fn: () => void, disabled = false) => {
+      const b = h('button', { type: 'button', role: 'menuitem', text: label, disabled });
+      b.addEventListener('click', () => {
+        this.hideMenu();
+        fn();
+      });
+      return b;
+    };
+    const menu = h(
+      'div',
+      { class: 'ctx-menu', role: 'menu' },
+      item('Copy', () => void copyText(sel).then(() => toast('Copied.')), !sel),
+      item('Paste', () => {
+        navigator.clipboard
+          .readText()
+          .then((t) => t && this.term.paste(t))
+          .catch(() => toast('The clipboard could not be read here. Use Ctrl+Shift+V.'));
+      }, this.state !== 'open'),
+      item('Select all', () => this.term.selectAll()),
+      h('hr'),
+      item('Find…', () => this.showFind()),
+      item('Clear screen', () => this.term.clear()),
+      h('hr'),
+      item('Open another tab here', () => extra.duplicate(), this.state !== 'open'),
+    );
+    this.el.append(menu);
+    const box = this.el.getBoundingClientRect();
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    menu.style.left = `${Math.max(4, Math.min(x - box.left, box.width - mw - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y - box.top, box.height - mh - 4))}px`;
+    this.menuEl = menu;
+    // Close on a press outside the menu, a key, a scroll or the window losing focus. The listeners
+    // stay until the menu goes, so a press on a divider or a disabled item does not use them up.
+    const outside = (e: Event) => {
+      if (!menu.contains(e.target as Node)) this.hideMenu();
+    };
+    const close = () => this.hideMenu();
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', close, true);
+    document.addEventListener('wheel', close, true);
+    window.addEventListener('blur', close);
+    this.menuOff = () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', close, true);
+      document.removeEventListener('wheel', close, true);
+      window.removeEventListener('blur', close);
+    };
+  }
+
+  hideMenu(): void {
+    this.menuOff?.();
+    this.menuOff = null;
+    this.menuEl?.remove();
+    this.menuEl = null;
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.hideMenu();
     if (this.frame) cancelAnimationFrame(this.frame);
     this.term.dispose();
     this.el.remove();
@@ -368,7 +519,17 @@ export class Sessions {
 
   /** Open a closed tab's host again. */
   reconnect(s: Session | null = this.active): void {
-    if (s && s.state === 'closed') void this.open(s.host);
+    if (s && s.state === 'closed') void this.open(s.host, { replace: s });
+  }
+
+  /** A second tab on the active tab's host, sharing its signed-in connection when there is one. */
+  duplicate(s: Session | null = this.active): void {
+    if (s) void this.open(s.host, { duplicate: true });
+  }
+
+  /** Find in the active tab's output. */
+  find(): void {
+    this.active?.showFind();
   }
 
   /** Switch to the tab `delta` away, wrapping around. */
@@ -477,6 +638,10 @@ export class Sessions {
     );
     this.list.push(s);
     this.stage.append(s.el);
+    s.el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      s.showMenu(e.clientX, e.clientY, { duplicate: () => this.duplicate(s) });
+    });
     this.activate(s);
     void this.loadGl().then((gl) => {
       if (!gl || !s.el.isConnected) return;
@@ -514,6 +679,7 @@ export class Sessions {
     if (!s) return;
     s.state = 'closed';
     s.say(reason ? `[${reason}]` : '[connection closed]', reason ? 'red' : 'dim');
+    s.showEnded(reason, { reconnect: () => this.reconnect(s), close: () => this.remove(s) });
     if (this.list.length < 2 && this.broadcast) {
       this.broadcast = false;
     }
@@ -521,17 +687,24 @@ export class Sessions {
   }
 
   /** Connect to a host: ask for what is needed, retry on a fixable failure, show a failure in the terminal. */
-  async open(host: Host): Promise<void> {
-    const existing = this.list.find((s) => s.host.id === host.id);
-    if (existing && existing.state !== 'closed') {
-      this.activate(existing);
-      return;
+  async open(host: Host, opts: { duplicate?: boolean; replace?: Session } = {}): Promise<void> {
+    if (opts.replace) {
+      this.remove(opts.replace);
+    } else if (!opts.duplicate) {
+      const existing = this.list.find((s) => s.host.id === host.id);
+      if (existing && existing.state !== 'closed') {
+        this.activate(existing);
+        return;
+      }
+      if (existing) this.remove(existing);
     }
-    if (existing) this.remove(existing);
 
+    // A duplicate first asks the core for a shell on the connection that is already signed in, so
+    // nothing is typed again; when there is none it connects as usual and asks below if it must.
+    let reuse = !!opts.duplicate && this.list.some((x) => x.host.id === host.id && x.state === 'open');
     let creds: Credentials = {};
     // A key file with no passphrase needs no question; a wrong guess is asked about below.
-    if (host.auth === 'password' || !host.keyPath) {
+    if (!reuse && (host.auth === 'password' || !host.keyPath)) {
       const first = await credentialsDialog(host);
       if (!first) return;
       creds = first;
@@ -547,7 +720,7 @@ export class Sessions {
       this.traces.set(traceId, s);
       try {
         s.fit.fit();
-        const id = await this.api.connect({ hostId: host.id, ...creds, cols: s.term.cols, rows: s.term.rows, traceId }, (b) => s.feed(b));
+        const id = await this.api.connect({ hostId: host.id, ...creds, cols: s.term.cols, rows: s.term.rows, traceId, reuse }, (b) => s.feed(b));
         this.traces.delete(traceId);
         // The tab was closed while this was connecting: nothing is left to show it, so hang up.
         if (!this.list.includes(s)) {
@@ -564,6 +737,19 @@ export class Sessions {
         this.traces.delete(traceId);
         const err = asConnectError(e);
         s.logStep(`Failed: ${err.message}`);
+        if (reuse) {
+          // The shared connection went away in between: sign in afresh, asking for what that needs.
+          reuse = false;
+          if (host.auth === 'password' || !host.keyPath) {
+            const next = await credentialsDialog(host);
+            if (!next) {
+              this.remove(s);
+              return;
+            }
+            creds = next;
+          }
+          continue;
+        }
         if (err.code === 'passphrase' || err.code === 'auth' || err.code === 'key_missing') {
           const next = await credentialsDialog(host, err.message);
           if (next) {

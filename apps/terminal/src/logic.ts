@@ -508,6 +508,7 @@ export type ShortcutAction =
   | 'next'
   | 'prev'
   | 'reconnect'
+  | 'duplicate'
   | 'copy'
   | 'paste'
   | 'search'
@@ -535,9 +536,10 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'prev', keys: 'Ctrl+Shift+Tab', label: 'Previous tab' },
   { action: 'tab1', keys: 'Alt+1 ... Alt+9', label: 'Go to tab 1 to 9' },
   { action: 'reconnect', keys: 'Mod+Shift+R', label: 'Reconnect a closed tab' },
+  { action: 'duplicate', keys: 'Mod+Shift+D', label: 'Open another tab on this host' },
   { action: 'copy', keys: 'Mod+Shift+C', label: 'Copy the selection' },
   { action: 'paste', keys: 'Mod+Shift+V', label: 'Paste' },
-  { action: 'search', keys: 'Mod+Shift+F', label: 'Find a host' },
+  { action: 'search', keys: 'Mod+Shift+F', label: 'Find in the output (in a tab) or find a host' },
   { action: 'schedule', keys: 'Mod+Shift+S', label: 'Schedule a command' },
   { action: 'install', keys: 'Mod+Shift+I', label: 'Install VPSGUI on this host' },
   { action: 'settings', keys: 'Mod+,', label: 'Settings' },
@@ -575,6 +577,7 @@ export function matchShortcut(e: KeyLike, mac: boolean): ShortcutAction | null {
     t: 'new',
     w: 'close',
     r: 'reconnect',
+    d: 'duplicate',
     c: 'copy',
     v: 'paste',
     f: 'search',

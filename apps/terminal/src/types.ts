@@ -186,6 +186,8 @@ export interface ConnectArgs {
   rows: number;
   /** Lets the window show this attempt's connection log while it runs. */
   traceId?: string;
+  /** Open a second shell on this host's signed-in connection when one is up, without signing in again. */
+  reuse?: boolean;
 }
 
 export interface SftpConnectArgs {

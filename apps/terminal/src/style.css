@@ -229,8 +229,13 @@ body[data-view="settings"] #toggle { display: none; }
 
 #bar { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); min-height: 40px; padding-right: 8px; }
 #bar .iconbtn { margin: 4px 1px 4px 4px; flex: none; }
-#bar #tabs { flex: 1; min-width: 0; border-bottom: 0; align-self: flex-end; }
-#bar-hud { margin-left: auto; display: flex; align-items: center; flex: none; }
+/* The tabs keep room for at least a tab and a half; when the bar is short of space the readouts
+   give way and scroll sideways, instead of squeezing the tabs to nothing. */
+#bar #tabs { flex: 1 1 160px; min-width: 160px; border-bottom: 0; align-self: flex-end; }
+#bar-hud { margin-left: auto; display: flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#bar-hud::-webkit-scrollbar { display: none; }
+#bar-hud > * { flex: none; }
+.tab-main span { white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- SFTP dual-pane view --------------------------------------------------------------------- */
 
@@ -605,8 +610,9 @@ html[data-rm] *, html[data-rm] *::before, html[data-rm] *::after {
 /* ---- connection failure, schedules, shortcuts ------------------------------------------------ */
 
 .sess-fail {
-  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3;
-  width: min(560px, calc(100% - 24px)); padding: 14px 16px; border-radius: 12px;
+  /* Centred with margins, not a transform: the `rise` animation sets transform and would undo it. */
+  position: absolute; left: 12px; right: 12px; bottom: 18px; margin-inline: auto; z-index: 3;
+  max-width: 560px; padding: 14px 16px; border-radius: 12px;
   background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--danger);
   box-shadow: 0 14px 40px rgb(0 0 0 / 0.45); animation: rise 0.22s var(--ease) both;
 }
@@ -617,6 +623,40 @@ html[data-rm] *, html[data-rm] *::before, html[data-rm] *::after {
 .sess-fail-msg { margin: 8px 0 4px; overflow-wrap: anywhere; }
 .sess-fail-hint { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
 .sess-fail-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sess-fail-acts button { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--muted); font-weight: 500; transition: transform 0.1s, color 0.15s; }
+.sess-fail-acts button:hover { color: var(--fg); }
+.sess-fail-acts button:active { transform: scale(0.97); }
+.sess-fail-acts .primary { background: var(--accent); border-color: var(--accent); color: #000; }
+.sess-fail-acts .primary:hover { color: #000; filter: brightness(1.08); }
+.sess-ended[data-code="ended"] { border-left-color: var(--muted); }
+.sess-ended[data-code="ended"] .sess-fail-head { color: var(--muted); }
+
+/* ---- find in output, right-click menu --------------------------------------------------------- */
+
+.find-bar {
+  position: absolute; top: 10px; right: 18px; z-index: 4; display: flex; align-items: center; gap: 2px;
+  padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); animation: rise 0.18s var(--ease) both;
+}
+.find-bar input { width: 200px; height: 28px; border: 0; outline: 0; background: none; font-size: 13px; }
+.find-bar input::-webkit-search-cancel-button { display: none; }
+.find-count { min-width: 64px; padding: 0 6px; color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.find-bar .iconbtn { width: 28px; height: 28px; }
+.iconbtn.flip svg { transform: rotate(180deg); }
+
+.ctx-menu {
+  position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 5px;
+  border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.5); animation: fade 0.12s ease-out both;
+}
+.ctx-menu button { padding: 7px 10px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; }
+.ctx-menu button:hover:not(:disabled), .ctx-menu button:focus-visible { background: var(--line); }
+.ctx-menu button:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
+.ctx-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .find-bar { left: 10px; right: 10px; }
+  .find-bar input { flex: 1; width: auto; min-width: 0; }
+}
 
 #term-schedule { position: relative; }
 #term-schedule:not([data-count="0"]):not([data-count=""])[data-count]::after {

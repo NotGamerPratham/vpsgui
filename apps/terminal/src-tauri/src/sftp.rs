@@ -1503,6 +1503,7 @@ mod tests {
                 cols: 80,
                 rows: 24,
                 trace_id: None,
+                reuse: false,
             },
             Box::new(|_| true),
         )

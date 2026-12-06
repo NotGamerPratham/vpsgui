@@ -1,0 +1,24 @@
+{
+  "name": "vpsgui-promo-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render VpsguiPromo out/vpsgui-promo.mp4",
+    "still": "remotion still VpsguiPromo out/still.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/google-fonts": "4.0.548",
+    "@remotion/transitions": "4.0.548",
+    "lucide-react": "^0.468.0",
+    "p5.brush": "3.3.2",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.0",
+    "typescript": "^5.6.0"
+  }
+}

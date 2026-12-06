@@ -155,7 +155,13 @@ export const mockApi: Api = {
     const s = sessions.get(id);
     if (!s) return;
     for (const b of data) {
-      if (b === 13) {
+      if (b === 13 && s.line.trim() === 'exit') {
+        // Like a real shell: `exit` ends the session, so the ended bar can be tried in the preview.
+        sessions.delete(id);
+        s.push(enc.encode('\r\nlogout\r\n'));
+        setTimeout(() => closedCb({ id, reason: null }), 50);
+        return;
+      } else if (b === 13) {
         const out = s.line.trim() ? `\r\n(mock) ran: ${s.line}\r\n` : '\r\n';
         s.line = '';
         s.push(enc.encode(out + PROMPT));
