@@ -124,7 +124,7 @@ jobs:
           args: ${{ matrix.args }}
 
   android:
-    name: Android (debug APK)
+    name: Android (APK)
     # Also runnable by hand (workflow_dispatch), so an APK does not need a new tag. On a tag it waits
     # for the desktop jobs, which create the draft release, then attaches the APK to it.
     if: >-
@@ -168,18 +168,40 @@ jobs:
       - name: Generate the Android project and build
         run: |
           bun run tauri android init
-          bun run tauri android build --apk --debug
+          # A release build: optimised and stripped, a small fraction of a debug build's size.
+          bun run tauri android build --apk
 
       # One universal APK (arm64, armv7, x86 and x86_64), so it installs on every phone and tablet.
-      # Debug-signed: a release build needs the publisher's keystore, which is not in the repository.
-      - name: Name the APK
+      # Signed with the publisher's key when the ANDROID_KEYSTORE_BASE64 secret (with
+      # ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS) is set. Without it, with a key made for this
+      # build: the APK installs, but Android will not update it in place over a build signed with a
+      # different key, so updating means uninstalling first. An app store needs the stable key.
+      - name: Sign and name the APK
         id: apk
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          src="$(ls src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk | head -n1)"
-          [ -n "$src" ] || { echo "No universal APK was built" >&2; exit 1; }
+          src="$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -n1)"
+          [ -n "$src" ] || { echo "No universal release APK was built" >&2; exit 1; }
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > release.keystore
+            pass="$KS_PASS"
+            alias="$KS_ALIAS"
+          else
+            pass="$(openssl rand -hex 16)"
+            alias=vpsgui
+            keytool -genkeypair -keystore release.keystore -storepass "$pass" -keypass "$pass" -alias "$alias" -keyalg RSA -keysize 3072 -validity 9125 -dname "CN=VPSGUI Terminal, O=VPSGUI" >/dev/null
+          fi
+          "$bt/zipalign" -p -f 4 "$src" aligned.apk
           ver="$(node -p "require('./package.json').version")"
           out="VPSGUI.Terminal_${ver}_android-universal.apk"
-          cp "$src" "$out"
+          "$bt/apksigner" sign --ks release.keystore --ks-pass "pass:$pass" --ks-key-alias "$alias" --out "$out" aligned.apk
+          "$bt/apksigner" verify "$out"
+          rm -f release.keystore aligned.apk
+          ls -la "$out"
           echo "file=$out" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
