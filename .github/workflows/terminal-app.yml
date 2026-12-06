@@ -120,7 +120,8 @@ jobs:
 
   android:
     name: Android (debug APK)
-    if: startsWith(github.ref, 'refs/tags/terminal-v')
+    # Also runnable by hand (workflow_dispatch), so an APK does not need a new tag.
+    if: startsWith(github.ref, 'refs/tags/terminal-v') || github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -135,6 +136,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          # The action's default list names a 'tools' package that sdkmanager no longer has, which fails
+          # the step. Only platform-tools is needed here; the NDK is installed below.
+          packages: 'platform-tools'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
