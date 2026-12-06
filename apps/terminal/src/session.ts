@@ -390,8 +390,10 @@ export class Sessions {
 
   private loadGl(): Promise<typeof import('@xterm/addon-webgl') | null> {
     // The GPU renderer is much faster on a busy screen but holds a texture atlas in memory, so it
-    // is skipped on small devices and fetched only when used.
-    if (LITE) return Promise.resolve(null);
+    // is skipped on small devices and fetched only when used. Phones and tablets (a touch screen)
+    // skip it too: a phone-sized terminal draws quickly without it, and their web views rotate and
+    // change pixel density under it, which left the GPU canvas sized for the old density and blank.
+    if (LITE || TOUCH) return Promise.resolve(null);
     this.glReady ??= import('@xterm/addon-webgl').catch(() => null);
     return this.glReady;
   }

@@ -650,3 +650,48 @@ label.check > span { display: flex; flex-direction: column; gap: 2px; }
 label.check .hint { color: var(--muted); font-size: 12px; }
 textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 .form .row[hidden], .field[hidden] { display: none; }
+
+/* ---- small screens: keep every control on screen --------------------------------------------- */
+
+/* The panel button floats over the top right whenever it shows; the bar leaves room for it. */
+body.panel-collapsed #bar { padding-right: 54px; }
+.home-title { white-space: nowrap; }
+
+@media (max-width: 820px) {
+  #bar { padding-right: 54px; }
+}
+
+@media (max-width: 640px) {
+  /* Start page: icon buttons, tighter edges. An available update keeps its label so it is noticed. */
+  .home-bar { padding: 12px 12px 0; gap: 8px; }
+  .home-actions { gap: 6px; flex: none; }
+  .home-actions .updatebtn { padding: 0 9px; }
+  .home-actions .updatebtn span { display: none; }
+  .home-actions .updatebtn[data-state="available"] span { display: inline; }
+  #home-panel { padding: 0 12px; }
+  #home-panel .tabbar { max-width: none; }
+  #home-panel .list { grid-template-columns: minmax(0, 1fr); }
+  .sponsor { width: calc(100% - 24px); margin-bottom: max(10px, env(safe-area-inset-bottom)); }
+
+  /* Terminal: the live readouts move to a second row of their own, which scrolls sideways if it
+     must, instead of running under the panel button and off the screen. */
+  #bar { flex-wrap: wrap; row-gap: 0; }
+  /* Open sessions get a full-width row of their own, scrolled sideways, under the buttons. */
+  #bar #tabs:not([hidden]) { order: 2; flex: 1 0 100%; padding: 2px 8px 0; align-self: auto; }
+  .tab-main span { white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+  #bar-hud { order: 3; flex: 1 0 100%; margin-left: 0; padding: 0 8px 4px; overflow-x: auto; scrollbar-width: none; }
+  #bar-hud::-webkit-scrollbar { display: none; }
+  .live-hud { padding: 0; }
+  .hud-pill { height: 26px; padding: 0 8px; }
+  .hud-pill span { max-width: none; }
+}
+
+@media (max-width: 380px) {
+  .home-title { font-size: 13px; }
+  .home-title .dollar { margin: 0 4px 0 1px; }
+}
+
+/* A grid column sized 1fr still grows to fit unbreakable text; minmax(0, ...) lets a long host name
+   or address shrink to an ellipsis instead of pushing the card off the screen. */
+#home-panel .list { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
+#home-panel .row, .list .row { min-width: 0; }

@@ -66,6 +66,8 @@ export function mountUpdate(button: HTMLButtonElement, api: Api, beforeRestart: 
   const set = (version: string | null) => {
     available = version;
     label.textContent = version ? `Update to ${version}` : 'Check for updates';
+    // On a phone the label is hidden until an update is available; the name stays for screen readers.
+    button.setAttribute('aria-label', label.textContent);
     button.dataset.state = version ? 'available' : 'idle';
   };
 
