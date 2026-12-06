@@ -59,6 +59,10 @@ jobs:
             V="0.0.0~ci.${{ github.run_number }}"
           fi
           echo "version=${V#v}" >> "$GITHUB_OUTPUT"
+          # install.sh accepts only [0-9A-Za-z.+-] in a release number, and dpkg's "~" is not one, so the
+          # archives (which install.sh downloads by version) carry "+" for it. Real releases have no "~".
+          V="${V#v}"
+          echo "tarver=${V//\~/+}" >> "$GITHUB_OUTPUT"
 
       - run: npm ci
       - run: npm run build
@@ -73,7 +77,7 @@ jobs:
           V="${{ steps.ver.outputs.version }}"
           for arch in amd64 arm64 armhf; do
             bash scripts/build-deb.sh "$V" "$arch"
-            bash scripts/build-tarball.sh "$V" "$arch"
+            bash scripts/build-tarball.sh "${{ steps.ver.outputs.tarver }}" "$arch"
           done
           for arch in x86_64 aarch64; do
             bash scripts/build-rpm.sh "$V" "$arch"
@@ -88,7 +92,7 @@ jobs:
         run: sudo bash scripts/smoke-deb.sh out/vpsgui_${{ steps.ver.outputs.version }}_amd64.deb
 
       - name: Run install.sh against a local release and exercise it
-        run: sudo bash scripts/smoke-installer.sh out/vpsgui-${{ steps.ver.outputs.version }}-linux-x64.tar.gz
+        run: sudo bash scripts/smoke-installer.sh out/vpsgui-${{ steps.ver.outputs.tarver }}-linux-x64.tar.gz
 
       - uses: actions/upload-artifact@v4
         with:
