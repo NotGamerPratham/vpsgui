@@ -10,7 +10,10 @@ fn against_a_real_agent() {
     let c = vpsgui::Client::new(&base, std::env::var("VPSGUI_TEST_TOKEN").ok()).unwrap();
     assert!(!c.health().unwrap().is_empty());
     let info = c.info().unwrap();
-    assert!(!info.version.is_empty() && !info.file_roots.is_empty(), "{info:?}");
+    assert!(
+        !info.version.is_empty() && !info.file_roots.is_empty(),
+        "{info:?}"
+    );
     let t = c.telemetry().unwrap();
     assert!(t.cpu_cores >= 1 && t.memory_total_bytes > 0, "{t:?}");
     c.processes().unwrap();
