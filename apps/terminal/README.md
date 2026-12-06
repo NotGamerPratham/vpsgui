@@ -17,6 +17,10 @@ A small SSH terminal for your servers. One app for Windows, macOS, Linux, Androi
 | **History** | Servers you connected to recently. |
 | **Themes** | Obsidian (default), Dracula, Solarized Dark, Nord, Paper. Every theme meets WCAG AA contrast. |
 | **Sessions** | Several at once; the tab strip appears with the second. |
+| **Connection log** | Every step of a connection (name lookup, each address tried, handshake, server key, sign-in, shell) is written into the tab as it happens, with timings. A failure shows what went wrong, what to check, and Retry / Copy details / Close. |
+| **Schedules** | Run a command in a tab later, once or on repeat. The computer is kept from sleeping while any wait; closing the tab or the app asks first, because both cancel them. |
+| **Install VPSGUI** | One button types the VPSGUI installer into the connected host's shell, after showing the exact command. The installer itself asks before it changes anything. |
+| **Shortcuts** | Ctrl+Shift+T new, Ctrl+Shift+W close, Ctrl+Tab / Alt+1-9 switch, Ctrl+Shift+C / V copy and paste, Ctrl+Shift+S schedule, Ctrl+/ for the full list (Cmd on a Mac). None takes a key the shell uses. |
 | **Phones** | A key row (Esc, Tab, Ctrl, arrows, `| / - ~ $`) above the keyboard, and the panel becomes a bottom sheet. |
 
 ## Security

@@ -3,6 +3,9 @@
 //! The Rust side owns everything that matters (the SSH/SFTP connections, host-key trust, keychain
 //! keypair files, and saved hosts/snippets); the window is a thin interface over Tauri IPC.
 
+mod awake;
+mod monitor;
+mod picker;
 mod sftp;
 mod ssh;
 mod store;
@@ -13,14 +16,17 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use monitor::{MonitorService, TunnelInfo, VpsLiveSnapshot};
 use sftp::{LocalListing, ProgressSink, RemoteListing, SftpConnectArgs, SftpOpened, SftpSessions};
-use ssh::{ConnectArgs, ConnectError, HostKeyPrompt, Sessions, Ui};
-use store::{Host, KeyEntry, Settings, Snippet, Store};
+use ssh::{ConnectArgs, ConnectError, HostKeyPrompt, SessionSecurityInfo, Sessions, Ui};
+use store::{Host, KeyEntry, KnownHostEntry, Settings, Snippet, Store};
 
 struct AppState {
     store: Arc<Store>,
     sessions: Arc<Sessions>,
     sftp: Arc<SftpSessions>,
+    monitor: Arc<MonitorService>,
+    awake: Arc<awake::Awake>,
 }
 
 fn text<E: std::fmt::Display>(e: E) -> String {
@@ -45,6 +51,15 @@ impl Ui for WindowUi {
     fn closed(&self, id: String, reason: Option<String>) {
         let _ = self.app.emit("ssh-closed", Closed { id, reason });
     }
+    fn progress(&self, trace: &str, line: &str) {
+        let _ = self.app.emit("ssh-progress", Progress { trace, line });
+    }
+}
+
+#[derive(Serialize, Clone)]
+struct Progress<'a> {
+    trace: &'a str,
+    line: &'a str,
 }
 
 fn progress_sink(app: AppHandle) -> ProgressSink {
@@ -76,11 +91,23 @@ fn forget_host_key(state: State<'_, AppState>, host: String, port: u16) -> Resul
     state.store.forget_host_key(&host, port).map_err(text)
 }
 
+#[tauri::command]
+fn list_known_hosts(state: State<'_, AppState>) -> Vec<KnownHostEntry> {
+    state.store.known_hosts()
+}
+
 // ---- keychain (SSH keys) ---------------------------------------------------------------------
 
 #[tauri::command]
 fn list_keys(state: State<'_, AppState>) -> Vec<KeyEntry> {
     state.store.keys()
+}
+
+#[tauri::command]
+async fn pick_key_file() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(picker::pick_ssh_key_file)
+        .await
+        .map_err(text)?
 }
 
 #[tauri::command]
@@ -155,6 +182,11 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
+fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+    state.store.save_settings(settings).map_err(text)
+}
+
+#[tauri::command]
 fn set_theme(state: State<'_, AppState>, theme: String) -> Result<Settings, String> {
     state.store.set_theme(&theme).map_err(text)
 }
@@ -175,18 +207,21 @@ async fn ssh_connect(
 }
 
 #[tauri::command]
-fn ssh_write(state: State<'_, AppState>, id: String, data: Vec<u8>) -> Result<(), String> {
+// async: Tauri runs a plain command on the main thread, where a keystroke would queue behind
+// drawing. On the async runtime it goes straight to the session.
+async fn ssh_write(state: State<'_, AppState>, id: String, data: Vec<u8>) -> Result<(), String> {
     state.sessions.write(&id, data)
 }
 
 /// The window drew `bytes` of output; the core may read that much more from the server.
 #[tauri::command]
-fn ssh_ack(state: State<'_, AppState>, id: String, bytes: usize) {
+async fn ssh_ack(state: State<'_, AppState>, id: String, bytes: usize) -> Result<(), String> {
     state.sessions.ack(&id, bytes);
+    Ok(())
 }
 
 #[tauri::command]
-fn ssh_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> Result<(), String> {
+async fn ssh_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> Result<(), String> {
     state.sessions.resize(&id, cols, rows)
 }
 
@@ -199,6 +234,56 @@ fn ssh_close(state: State<'_, AppState>, id: String) {
 #[tauri::command]
 fn host_key_decision(state: State<'_, AppState>, request_id: String, trust: bool) {
     state.sessions.answer_host_key(&request_id, trust);
+}
+
+#[tauri::command]
+fn ssh_security_info(state: State<'_, AppState>, id: String) -> Option<SessionSecurityInfo> {
+    state.sessions.security_info(&id)
+}
+
+// ---- real-time VPS telemetry, live concurrent users & encrypted SSH port tunnels -------------
+
+#[tauri::command]
+async fn vps_live_status(state: State<'_, AppState>, host_id: String) -> Result<VpsLiveSnapshot, String> {
+    let handle = state
+        .sessions
+        .handle_for_host(&host_id)
+        .or_else(|| state.sftp.handle_for_host(&host_id))
+        .ok_or_else(|| "Connect to this VPS first to inspect real-time metrics and active users.".to_string())?;
+    state.monitor.poll_host(handle, &host_id).await
+}
+
+#[tauri::command]
+async fn tunnel_open(
+    state: State<'_, AppState>,
+    host_id: String,
+    local_port: u16,
+    remote_host: String,
+    remote_port: u16,
+) -> Result<TunnelInfo, String> {
+    let host = state
+        .store
+        .host(&host_id)
+        .ok_or_else(|| "That host no longer exists.".to_string())?;
+    let handle = state
+        .sessions
+        .handle_for_host(&host_id)
+        .or_else(|| state.sftp.handle_for_host(&host_id))
+        .ok_or_else(|| "Open an SSH or SFTP connection to this host before starting an encrypted port tunnel.".to_string())?;
+    state
+        .monitor
+        .open_tunnel(handle, host_id, host.name, local_port, remote_host, remote_port)
+        .await
+}
+
+#[tauri::command]
+fn tunnel_list(state: State<'_, AppState>) -> Vec<TunnelInfo> {
+    state.monitor.list_tunnels()
+}
+
+#[tauri::command]
+fn tunnel_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.monitor.close_tunnel(&id)
 }
 
 // ---- SFTP & local files ----------------------------------------------------------------------
@@ -333,6 +418,19 @@ fn open_link(url: String) -> Result<(), String> {
     status.map(|_| ()).map_err(text)
 }
 
+/// Scheduled commands are pending (`true`) or not. Holds off system sleep and arms the close guard.
+#[tauri::command]
+fn keep_awake(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    state.awake.set(on)
+}
+
+/// Close the app after the person confirmed it, cancelling any schedules.
+#[tauri::command]
+fn quit_app(app: AppHandle, state: State<'_, AppState>) {
+    let _ = state.awake.set(false);
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -343,6 +441,8 @@ pub fn run() {
                 store,
                 sessions: Arc::new(Sessions::default()),
                 sftp: Arc::new(SftpSessions::default()),
+                monitor: Arc::new(MonitorService::default()),
+                awake: Arc::new(awake::Awake::default()),
             });
             Ok(())
         })
@@ -351,7 +451,9 @@ pub fn run() {
             save_host,
             delete_host,
             forget_host_key,
+            list_known_hosts,
             list_keys,
+            pick_key_file,
             add_key_path,
             import_key_pem,
             generate_key,
@@ -360,6 +462,7 @@ pub fn run() {
             save_snippet,
             delete_snippet,
             get_settings,
+            save_settings,
             set_theme,
             ssh_connect,
             ssh_write,
@@ -367,6 +470,11 @@ pub fn run() {
             ssh_resize,
             ssh_close,
             host_key_decision,
+            ssh_security_info,
+            vps_live_status,
+            tunnel_open,
+            tunnel_list,
+            tunnel_close,
             sftp_open,
             sftp_close,
             sftp_list,
@@ -379,7 +487,20 @@ pub fn run() {
             local_home,
             local_list,
             open_link,
+            keep_awake,
+            quit_app,
         ])
+        .on_window_event(|window, event| {
+            // Scheduled commands live in the open tabs, so closing the window would cancel them.
+            // Ask the window first; it calls quit_app when the person confirms.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let pending = window.app_handle().try_state::<AppState>().is_some_and(|s| s.awake.pending());
+                if pending {
+                    api.prevent_close();
+                    let _ = window.emit("close-requested", ());
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running VPSGUI Terminal");
 }

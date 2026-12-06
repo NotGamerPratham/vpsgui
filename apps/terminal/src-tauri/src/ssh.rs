@@ -42,6 +42,9 @@ pub struct ConnectArgs {
     pub passphrase: Option<String>,
     pub cols: u16,
     pub rows: u16,
+    /// Set by the window so it can show this attempt's connection log as it happens.
+    #[serde(default)]
+    pub trace_id: Option<String>,
 }
 
 /// Credentials passed to either SSH or standalone SFTP authentication.
@@ -49,6 +52,8 @@ pub struct AuthCreds<'a> {
     pub password: Option<&'a str>,
     pub key_pem: Option<&'a str>,
     pub passphrase: Option<&'a str>,
+    /// Where to report connection steps; `None` keeps the attempt quiet.
+    pub trace: Option<&'a str>,
 }
 
 /// Why a connection failed, with a code the UI can act on (ask for the passphrase again, offer to
@@ -75,6 +80,24 @@ pub struct HostKeyPrompt {
     pub fingerprint: String,
 }
 
+/// Verified cryptographic & transport metadata for an active SSH session.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSecurityInfo {
+    pub session_id: String,
+    pub host_id: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth_method: String,
+    pub server_key_type: String,
+    pub server_fingerprint: String,
+    pub connected_at: u64,
+    pub keepalive_secs: u64,
+    pub strict_host_key: bool,
+    pub shared_channels: usize,
+}
+
 /// What the SSH core needs from whatever is showing the interface. The app implements it with window
 /// events; the tests implement it in a few lines, which is how the core is tested end to end.
 pub trait Ui: Send + Sync + 'static {
@@ -82,6 +105,30 @@ pub trait Ui: Send + Sync + 'static {
     fn ask_host_key(&self, prompt: HostKeyPrompt);
     /// A session ended. `reason` is set when it was not the person closing it.
     fn closed(&self, id: String, reason: Option<String>);
+    /// One line of a connection attempt's log ("Connecting to 203.0.113.7:22 ..."). Optional.
+    fn progress(&self, _trace: &str, _line: &str) {}
+}
+
+/// Reports the steps of one connection attempt to the window, with the time since it started.
+pub(crate) struct Trace {
+    ui: Arc<dyn Ui>,
+    id: Option<String>,
+    started: std::time::Instant,
+}
+
+impl Trace {
+    pub(crate) fn new(ui: Arc<dyn Ui>, id: Option<&str>) -> Self {
+        Trace { ui, id: id.map(String::from), started: std::time::Instant::now() }
+    }
+    pub(crate) fn step(&self, line: impl AsRef<str>) {
+        if let Some(id) = &self.id {
+            let ms = self.started.elapsed().as_millis();
+            self.ui.progress(id, &format!("{ms:>5} ms  {}", line.as_ref()));
+        }
+    }
+    fn elapsed_ms(&self) -> u128 {
+        self.started.elapsed().as_millis()
+    }
 }
 
 /// Where a session's output goes. Returns false when nobody is listening any more.
@@ -133,6 +180,13 @@ struct Flow {
 
 struct Live {
     host_id: String,
+    host_addr: String,
+    port: u16,
+    username: String,
+    auth_method: String,
+    server_key_type: String,
+    server_fingerprint: String,
+    connected_at: u64,
     handle: Arc<Handle<Client>>,
     tx: mpsc::UnboundedSender<Cmd>,
     flow: Arc<Flow>,
@@ -152,10 +206,29 @@ impl Sessions {
     }
 
     /// Return the authenticated SSH handle for an open terminal session to `host_id`,
-    /// allowing SFTP to open a subsystem channel on the same connection without re-authenticating.
+    /// allowing SFTP, live telemetry, and encrypted tunnels to share the connection without re-authenticating.
     pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Handle<Client>>> {
         let live = self.live.lock().unwrap();
         live.values().find(|s| s.host_id == host_id).map(|s| s.handle.clone())
+    }
+
+    pub fn security_info(&self, id: &str) -> Option<SessionSecurityInfo> {
+        let live = self.live.lock().unwrap();
+        let s = live.get(id)?;
+        Some(SessionSecurityInfo {
+            session_id: id.to_string(),
+            host_id: s.host_id.clone(),
+            host: s.host_addr.clone(),
+            port: s.port,
+            username: s.username.clone(),
+            auth_method: s.auth_method.clone(),
+            server_key_type: s.server_key_type.clone(),
+            server_fingerprint: s.server_fingerprint.clone(),
+            connected_at: s.connected_at,
+            keepalive_secs: 30,
+            strict_host_key: true,
+            shared_channels: Arc::strong_count(&s.handle),
+        })
     }
 
     fn send(&self, id: &str, cmd: Cmd) -> Result<(), String> {
@@ -191,6 +264,7 @@ pub(crate) struct Client {
     sessions: Arc<Sessions>,
     host: String,
     port: u16,
+    trace: Arc<Trace>,
 }
 
 impl client::Handler for Client {
@@ -200,10 +274,18 @@ impl client::Handler for Client {
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
         let key_type = key.algorithm().to_string();
 
+        self.trace.step(format!("Server key {key_type} {fingerprint}"));
         match self.store.check_host_key(&self.host, self.port, &fingerprint) {
-            HostKeyCheck::Known => Ok(true),
-            HostKeyCheck::Changed { trusted } => Err(SshError::HostKeyChanged { trusted, presented: fingerprint }),
+            HostKeyCheck::Known => {
+                self.trace.step("Server key matches the one you trusted");
+                Ok(true)
+            }
+            HostKeyCheck::Changed { trusted } => {
+                self.trace.step("Server key CHANGED since you trusted it: refusing");
+                Err(SshError::HostKeyChanged { trusted, presented: fingerprint })
+            }
             HostKeyCheck::Unknown => {
+                self.trace.step("New server: asking you to check its key");
                 let request_id = uuid::Uuid::new_v4().to_string();
                 let (tx, rx) = oneshot::channel();
                 self.sessions.asking.lock().unwrap().insert(request_id.clone(), tx);
@@ -286,13 +368,8 @@ pub(crate) async fn connect_handle(
         None
     };
 
-    let stream = tokio::time::timeout(TCP_TIMEOUT, TcpStream::connect((host.host.as_str(), host.port)))
-        .await
-        .map_err(|_| {
-            ConnectError::new("network", format!("Timed out reaching {}:{}. Check the address, the port and your network.", host.host, host.port))
-        })?
-        .map_err(|e| ConnectError::new("network", format!("Could not reach {}:{} ({e}).", host.host, host.port)))?;
-    let _ = stream.set_nodelay(true);
+    let trace = Arc::new(Trace::new(ui.clone(), creds.trace));
+    let stream = tcp_connect(&trace, &host.host, host.port).await?;
 
     let config = Arc::new(client::Config {
         // Phones sleep and NATs forget idle connections; a ping every 30s keeps a quiet session alive
@@ -307,7 +384,9 @@ pub(crate) async fn connect_handle(
         sessions: sessions.clone(),
         host: host.host.clone(),
         port: host.port,
+        trace: trace.clone(),
     };
+    trace.step("Starting the SSH handshake");
 
     // The key question can take the person a while, so the overall guard is longer than the prompt.
     let mut handle: Handle<Client> = tokio::time::timeout(
@@ -317,7 +396,13 @@ pub(crate) async fn connect_handle(
     .await
     .map_err(|_| ConnectError::new("network", "The server did not finish the handshake in time."))?
     .map_err(into_connect_error)?;
+    trace.step("Encrypted channel established");
 
+    trace.step(format!(
+        "Signing in as {} with {}",
+        host.username,
+        if key.is_some() { "a private key" } else { "a password" }
+    ));
     let signed_in = if let Some(key) = key {
         let hash = handle
             .best_supported_rsa_hash()
@@ -336,6 +421,7 @@ pub(crate) async fn connect_handle(
     .success();
 
     if !signed_in {
+        trace.step("The server refused the sign-in");
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
         return Err(ConnectError::new(
             "auth",
@@ -347,8 +433,61 @@ pub(crate) async fn connect_handle(
         ));
     }
 
+    trace.step("Signed in");
     let _ = store.mark_connected(&host.id, now_secs());
     Ok(Arc::new(handle))
+}
+
+/// Resolve the name, then try each address in turn. Each address gets a short turn of its own so a
+/// dead IPv6 route cannot eat the whole budget before a working IPv4 address is tried.
+async fn tcp_connect(trace: &Trace, host: &str, port: u16) -> Result<TcpStream, ConnectError> {
+    trace.step(format!("Resolving {host}"));
+    let addrs: Vec<std::net::SocketAddr> = tokio::time::timeout(Duration::from_secs(8), tokio::net::lookup_host((host, port)))
+        .await
+        .map_err(|_| ConnectError::new("network", format!("Looking up {host} timed out. Check the name and your DNS.")))?
+        .map_err(|e| ConnectError::new("network", format!("Could not find {host} ({e}). Check the spelling, or use the IP address.")))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(ConnectError::new("network", format!("{host} has no address.")));
+    }
+    if addrs.len() > 1 || addrs[0].ip().to_string() != host {
+        let list: Vec<String> = addrs.iter().map(|a| a.ip().to_string()).collect();
+        trace.step(format!("{host} is {}", list.join(", ")));
+    }
+    let per_addr = if addrs.len() > 1 { Duration::from_secs(5) } else { TCP_TIMEOUT };
+    let mut last = String::new();
+    for (i, addr) in addrs.iter().enumerate() {
+        let budget = if i + 1 == addrs.len() { TCP_TIMEOUT } else { per_addr };
+        trace.step(format!("Connecting to {addr}"));
+        match tokio::time::timeout(budget, TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                trace.step("TCP connected");
+                return Ok(stream);
+            }
+            Ok(Err(e)) => {
+                trace.step(format!("{addr}: {e}"));
+                last = describe_io(&e, host, port);
+            }
+            Err(_) => {
+                trace.step(format!("{addr}: no answer after {}s", budget.as_secs()));
+                last = format!("Timed out reaching {host}:{port}. The server may be down, or a firewall is dropping port {port}.");
+            }
+        }
+    }
+    Err(ConnectError::new("network", last))
+}
+
+/// Turn a socket error into a sentence that says what to check.
+fn describe_io(e: &std::io::Error, host: &str, port: u16) -> String {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        ConnectionRefused => format!("{host} refused the connection on port {port}. Is SSH running, and on that port?"),
+        TimedOut => format!("Timed out reaching {host}:{port}. The server may be down, or a firewall is dropping port {port}."),
+        ConnectionReset | ConnectionAborted => format!("{host} dropped the connection on port {port}. A firewall or fail2ban may be blocking you."),
+        AddrNotAvailable | NetworkUnreachable | HostUnreachable => format!("No route to {host}. Check your network connection."),
+        _ => format!("Could not reach {host}:{port} ({e})."),
+    }
 }
 
 /// Connect, sign in, open a shell, and start forwarding. Returns the session id.
@@ -372,9 +511,12 @@ pub async fn open(
             password: args.password.as_deref(),
             key_pem: args.key_pem.as_deref(),
             passphrase: args.passphrase.as_deref(),
+            trace: args.trace_id.as_deref(),
         },
     )
     .await?;
+    let trace = Trace::new(ui.clone(), args.trace_id.as_deref());
+    trace.step(format!("Opening a shell ({}x{}, xterm-256color)", args.cols, args.rows));
 
     let mut channel = handle
         .channel_open_session()
@@ -389,13 +531,24 @@ pub async fn open(
         .await
         .map_err(|e| into_connect_error(e.into()))?;
 
+    trace.step("Shell ready");
+    let _ = trace.elapsed_ms();
     let id = uuid::Uuid::new_v4().to_string();
     let (tx, mut rx) = mpsc::unbounded_channel::<Cmd>();
     let flow = Arc::new(Flow { undrawn: AtomicUsize::new(0), wake: Notify::new() });
+    let known = store.known_host(&host.host, host.port);
+    let auth_method = if host.auth == AuthKind::Key { "publickey" } else { "password" };
     sessions.live.lock().unwrap().insert(
         id.clone(),
         Live {
             host_id: host.id.clone(),
+            host_addr: host.host.clone(),
+            port: host.port,
+            username: host.username.clone(),
+            auth_method: auth_method.into(),
+            server_key_type: known.as_ref().map(|k| k.key_type.clone()).unwrap_or_else(|| "ssh".into()),
+            server_fingerprint: known.map(|k| k.fingerprint).unwrap_or_default(),
+            connected_at: now_secs(),
             handle: handle.clone(),
             tx,
             flow: flow.clone(),
@@ -560,6 +713,7 @@ mod tests {
         trust: bool,
         prompts: Mutex<Vec<HostKeyPrompt>>,
         closed: Mutex<Vec<(String, Option<String>)>>,
+        log: Mutex<Vec<String>>,
     }
 
     impl Ui for TestUi {
@@ -570,6 +724,10 @@ mod tests {
         }
         fn closed(&self, id: String, reason: Option<String>) {
             self.closed.lock().unwrap().push((id, reason));
+        }
+        fn progress(&self, trace: &str, line: &str) {
+            assert_eq!(trace, "trace-1");
+            self.log.lock().unwrap().push(line.to_string());
         }
     }
 
@@ -592,7 +750,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vpsgui-ssh-test-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::new(&dir).unwrap());
         let sessions = Arc::new(Sessions::default());
-        let ui = Arc::new(TestUi { sessions: sessions.clone(), trust, prompts: Mutex::new(vec![]), closed: Mutex::new(vec![]) });
+        let ui = Arc::new(TestUi { sessions: sessions.clone(), trust, prompts: Mutex::new(vec![]), closed: Mutex::new(vec![]), log: Mutex::new(vec![]) });
 
         let dims = Arc::new(Mutex::new(vec![]));
         let mut config = server::Config::default();
@@ -653,7 +811,7 @@ mod tests {
     }
 
     fn args(host: &Host, password: Option<&str>) -> ConnectArgs {
-        ConnectArgs { host_id: host.id.clone(), password: password.map(String::from), key_pem: None, passphrase: None, cols: 100, rows: 30 }
+        ConnectArgs { host_id: host.id.clone(), password: password.map(String::from), key_pem: None, passphrase: None, cols: 100, rows: 30, trace_id: Some("trace-1".into()) }
     }
 
     async fn until(what: &str, mut cond: impl FnMut() -> bool) {
@@ -684,6 +842,16 @@ mod tests {
         assert_eq!(prompts.len(), 1);
         assert!(prompts[0].fingerprint.starts_with("SHA256:"), "{}", prompts[0].fingerprint);
         assert_eq!(prompts[0].key_type, "ssh-ed25519");
+
+        // The window was told each step as it happened, in order, ending with the shell.
+        let log = r.ui.log.lock().unwrap().clone();
+        let order = ["Resolving", "Connecting to", "TCP connected", "Starting the SSH handshake", "Server key ssh-ed25519 SHA256:", "New server", "Encrypted channel", "Signing in as tester with a password", "Signed in", "Opening a shell (100x30", "Shell ready"];
+        let mut at = 0;
+        for step in order {
+            let found = log[at..].iter().position(|l| l.contains(step)).unwrap_or_else(|| panic!("missing step {step:?} in {log:#?}"));
+            at += found + 1;
+        }
+        assert!(log.iter().all(|l| !l.contains("pw-ok")), "the password must never appear in the log");
         assert_eq!((prompts[0].host.as_str(), prompts[0].port), ("127.0.0.1", r.host.port));
 
         // The shell greeted us, the PTY was sized as asked, and the host is now in History.
@@ -827,7 +995,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vpsgui-real-ssh-{}", uuid::Uuid::new_v4()));
         let store = Arc::new(Store::new(&dir).unwrap());
         let sessions = Arc::new(Sessions::default());
-        let ui = Arc::new(TestUi { sessions: sessions.clone(), trust: true, prompts: Mutex::new(vec![]), closed: Mutex::new(vec![]) });
+        let ui = Arc::new(TestUi { sessions: sessions.clone(), trust: true, prompts: Mutex::new(vec![]), closed: Mutex::new(vec![]), log: Mutex::new(vec![]) });
         let saved = store
             .save_host(Host {
                 id: String::new(),

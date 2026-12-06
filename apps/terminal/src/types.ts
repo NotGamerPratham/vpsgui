@@ -31,8 +31,123 @@ export interface Snippet {
   command: string;
 }
 
+export type CursorStyle = 'block' | 'underline' | 'bar';
+export type BellMode = 'visual' | 'none';
+
 export interface Settings {
   theme: string;
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+  letterSpacing: number;
+  cursorStyle: CursorStyle;
+  cursorBlink: boolean;
+  scrollback: number;
+  uiScale: number;
+  highContrast: boolean;
+  reduceMotion: boolean;
+  minimumContrast: number;
+  screenReaderMode: boolean;
+  bellMode: BellMode;
+  copyOnSelect: boolean;
+  commandGuard: boolean;
+  idleTimeoutMins: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'obsidian',
+  fontFamily: 'jetbrains',
+  fontSize: 14,
+  lineHeight: 1.2,
+  letterSpacing: 0,
+  cursorStyle: 'block',
+  cursorBlink: true,
+  scrollback: 5000,
+  uiScale: 100,
+  highContrast: false,
+  reduceMotion: false,
+  minimumContrast: 1.0,
+  screenReaderMode: false,
+  bellMode: 'visual',
+  copyOnSelect: false,
+  commandGuard: true,
+  idleTimeoutMins: 0,
+};
+
+export interface KnownHostEntry {
+  host: string;
+  port: number;
+  keyType: string;
+  fingerprint: string;
+}
+
+export interface SessionSecurityInfo {
+  sessionId: string;
+  hostId: string;
+  host: string;
+  port: number;
+  username: string;
+  authMethod: string;
+  serverKeyType: string;
+  serverFingerprint: string;
+  connectedAt: number;
+  keepaliveSecs: number;
+  strictHostKey: boolean;
+  sharedChannels: number;
+}
+
+export interface LiveUser {
+  username: string;
+  tty: string;
+  from: string;
+  loginTime: string;
+  idle: string;
+  command: string;
+}
+
+export interface LiveProcess {
+  pid: number;
+  user: string;
+  cpuPercent: number;
+  memPercent: number;
+  command: string;
+}
+
+export interface VpsLiveSnapshot {
+  hostId: string;
+  hostname: string;
+  kernel: string;
+  uptimeSecs: number;
+  cpuCores: number;
+  cpuPercent: number;
+  load1: number;
+  load5: number;
+  load15: number;
+  memTotalBytes: number;
+  memUsedBytes: number;
+  memPercent: number;
+  swapTotalBytes: number;
+  swapUsedBytes: number;
+  diskTotalBytes: number;
+  diskUsedBytes: number;
+  diskPercent: number;
+  netRxBytesPerSec: number;
+  netTxBytesPerSec: number;
+  activeConnections: number;
+  users: LiveUser[];
+  topProcesses: LiveProcess[];
+  sampledAtMs: number;
+}
+
+export interface TunnelInfo {
+  id: string;
+  hostId: string;
+  hostName: string;
+  localPort: number;
+  remoteHost: string;
+  remotePort: number;
+  activeConnections: number;
+  totalBytes: number;
 }
 
 /** Why a connection failed. `code` is what the UI acts on, `message` is what a person reads. */
@@ -48,6 +163,8 @@ export interface ConnectArgs {
   passphrase?: string;
   cols: number;
   rows: number;
+  /** Lets the window show this attempt's connection log while it runs. */
+  traceId?: string;
 }
 
 export interface SftpConnectArgs {

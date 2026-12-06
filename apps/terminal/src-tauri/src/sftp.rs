@@ -918,9 +918,18 @@ impl SftpClient {
 #[derive(Default)]
 pub struct SftpSessions {
     live: StdMutex<HashMap<String, Arc<AsyncMutex<SftpClient>>>>,
+    handles: StdMutex<HashMap<String, (String, Arc<Handle<Client>>)>>,
 }
 
 impl SftpSessions {
+    pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Handle<Client>>> {
+        let guard = self.handles.lock().unwrap();
+        guard
+            .values()
+            .find(|(hid, _)| hid == host_id)
+            .map(|(_, h)| h.clone())
+    }
+
     fn get(&self, id: &str) -> Result<Arc<AsyncMutex<SftpClient>>, String> {
         self.live
             .lock()
@@ -954,12 +963,13 @@ impl SftpSessions {
                     password: args.password.as_deref(),
                     key_pem: args.key_pem.as_deref(),
                     passphrase: args.passphrase.as_deref(),
+                    trace: None,
                 },
             )
             .await?
         };
 
-        let mut client = SftpClient::start(handle)
+        let mut client = SftpClient::start(handle.clone())
             .await
             .map_err(|m| ConnectError::new("other", m))?;
         let cwd = client
@@ -968,6 +978,10 @@ impl SftpSessions {
             .map_err(|m| ConnectError::new("other", m))?;
 
         let id = uuid::Uuid::new_v4().to_string();
+        self.handles
+            .lock()
+            .unwrap()
+            .insert(id.clone(), (host.id.clone(), handle));
         self.live
             .lock()
             .unwrap()
@@ -977,6 +991,7 @@ impl SftpSessions {
     }
 
     pub async fn close(&self, id: &str) {
+        self.handles.lock().unwrap().remove(id);
         let entry = self.live.lock().unwrap().remove(id);
         if let Some(arc) = entry {
             if let Ok(mutex) = Arc::try_unwrap(arc) {
@@ -1486,6 +1501,7 @@ mod tests {
                 passphrase: None,
                 cols: 80,
                 rows: 24,
+                trace_id: None,
             },
             Box::new(|_| true),
         )

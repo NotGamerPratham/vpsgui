@@ -1,6 +1,24 @@
+import { asConnectError, type Api } from './api';
 import { copyText, h, icon, toast, $ } from './dom';
-import { authorizedKeysCommand, hostLabel, keyShortType } from './logic';
-import type { AuthKind, Host, HostKeyPrompt, KeyAlgorithm, KeyEntry, Snippet } from './types';
+import {
+  authorizedKeysCommand,
+  formatBytes,
+  hostLabel,
+  isSupportedKeyFilename,
+  keyShortType,
+  timeAgo,
+  type DangerWarning,
+} from './logic';
+import type {
+  AuthKind,
+  Host,
+  HostKeyPrompt,
+  KeyAlgorithm,
+  KeyEntry,
+  SessionSecurityInfo,
+  Snippet,
+  TunnelInfo,
+} from './types';
 
 let closeCurrent: (() => void) | null = null;
 
@@ -72,9 +90,76 @@ function formCard(title: string, body: HTMLElement[], buttons: HTMLElement, onSu
 
 const input = (props: Record<string, unknown>) => h('input', { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...props });
 
+export type PickedKeyFile =
+  | { mode: 'path'; path: string; suggestedName: string }
+  | { mode: 'pem'; pem: string; suggestedName: string };
+
+function stemName(rawPath: string): string {
+  const leaf = rawPath.trim().split(/[\\/]/).pop() ?? 'SSH Key';
+  const dot = leaf.lastIndexOf('.');
+  return dot > 0 ? leaf.slice(0, dot) : leaf;
+}
+
+/**
+ * Open the native OS file explorer (Windows Explorer on Windows, Finder on macOS, Zenity/KDialog on Linux)
+ * filtered strictly to supported SSH private key extensions (.pem, .key, .ppk, .openssh, .pk8, id_*).
+ * Falls back to a filtered `<input type="file">` on mobile / dev browser preview.
+ */
+export async function browseSupportedKeyFile(api: Api): Promise<PickedKeyFile | null> {
+  try {
+    const chosen = await api.pickKeyFile();
+    if (!chosen) return null;
+    const check = isSupportedKeyFilename(chosen);
+    if (!check.ok) {
+      toast(check.reason ?? 'Unsupported key file extension.');
+      return null;
+    }
+    return { mode: 'path', path: chosen, suggestedName: stemName(chosen) };
+  } catch (e) {
+    const msg = asConnectError(e).message;
+    if (!msg.includes('MOBILE_PICKER')) {
+      toast(msg);
+      return null;
+    }
+    return new Promise((resolve) => {
+      const picker = h('input', {
+        type: 'file',
+        accept: '.pem,.key,.ppk,.openssh,.pk8',
+        hidden: true,
+      }) as HTMLInputElement;
+      document.body.append(picker);
+      let settled = false;
+      const done = (val: PickedKeyFile | null) => {
+        if (settled) return;
+        settled = true;
+        picker.remove();
+        resolve(val);
+      };
+      picker.addEventListener('change', () => {
+        const f = picker.files?.[0];
+        if (!f) return done(null);
+        const check = isSupportedKeyFilename(f.name);
+        if (!check.ok) {
+          toast(check.reason ?? 'Unsupported file extension.');
+          return done(null);
+        }
+        void f.text().then(
+          (pem) => done({ mode: 'pem', pem, suggestedName: stemName(f.name) }),
+          () => {
+            toast('Could not read selected key file.');
+            done(null);
+          },
+        );
+      });
+      picker.addEventListener('cancel', () => done(null));
+      picker.click();
+    });
+  }
+}
+
 // ---- host ------------------------------------------------------------------------------------
 
-export function hostDialog(existing?: Host, keys: KeyEntry[] = []): Promise<Partial<Host> | null> {
+export function hostDialog(existing?: Host, keys: KeyEntry[] = [], api?: Api): Promise<Partial<Host> | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: Partial<Host> | null) => {
@@ -120,8 +205,36 @@ export function hostDialog(existing?: Host, keys: KeyEntry[] = []): Promise<Part
     else if (existing && existing.auth === 'key' && !existing.keyPath) keySelect.value = '__paste__';
     else keySelect.value = '__custom__';
 
-    const keychainField = field('Keychain key', keySelect, 'Pick a saved key from Keychain, or specify any file path below.');
-    const keyField = field('Private key file', keyPath, 'Leave empty to paste a key each time. Only the path is stored in hosts.');
+    const browseBtn = api
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'copybtn',
+            onclick: async () => {
+              const picked = await browseSupportedKeyFile(api);
+              if (!picked) return;
+              if (picked.mode === 'path') {
+                keySelect.value = '__custom__';
+                keyPath.value = picked.path;
+                sync();
+              } else {
+                toast('Import the key in Keychain first on mobile.');
+              }
+            },
+          },
+          icon('folderOpen', 14),
+          'Browse...',
+        )
+      : null;
+
+    const keychainField = field('Keychain key', keySelect, 'Pick a saved key from Keychain, or choose a file below.');
+    const keyInputWrap = browseBtn ? h('div', { class: 'input-with-btn' }, keyPath, browseBtn) : keyPath;
+    const keyField = field(
+      'Private key file',
+      keyInputWrap,
+      'Supported: .pem, .key, .ppk, .openssh, .pk8, id_ed25519, id_rsa. Leave empty to paste on connect.',
+    );
     const radio = (value: AuthKind, label: string) =>
       h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'auth', value, checked: auth === value, onchange: () => { auth = value; sync(); } }), h('span', { text: label }));
     const sync = () => {
@@ -238,7 +351,7 @@ export type AddKeyInput =
   | { mode: 'path'; name: string; path: string; passphrase?: string }
   | { mode: 'pem'; name: string; pem: string; passphrase?: string };
 
-export function addKeyDialog(): Promise<AddKeyInput | null> {
+export function addKeyDialog(api?: Api, initialPicked?: PickedKeyFile): Promise<AddKeyInput | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: AddKeyInput | null) => {
@@ -248,24 +361,62 @@ export function addKeyDialog(): Promise<AddKeyInput | null> {
       resolve(value);
     };
 
-    let mode: 'path' | 'pem' = 'path';
-    const name = input({ placeholder: 'My workstation key' }) as HTMLInputElement;
-    const pathInput = input({ placeholder: '~/.ssh/id_ed25519' }) as HTMLInputElement;
+    let mode: 'path' | 'pem' = initialPicked?.mode ?? 'path';
+    const name = input({
+      value: initialPicked?.suggestedName ?? '',
+      placeholder: 'My workstation key',
+    }) as HTMLInputElement;
+    const pathInput = input({
+      value: initialPicked?.mode === 'path' ? initialPicked.path : '',
+      placeholder: '~/.ssh/id_ed25519 or C:\\Users\\you\\.ssh\\server.pem',
+    }) as HTMLInputElement;
     const pemInput = h('textarea', {
       rows: 6,
       placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----',
       spellcheck: 'false',
       autocapitalize: 'off',
     }) as HTMLTextAreaElement;
-    const passphrase = input({ type: 'password', placeholder: 'Only needed for encrypted legacy PEM keys' }) as HTMLInputElement;
-
-    const pathField = field('Private key file path', pathInput, 'References the file in place without copying it.');
-    const pemField = field('Private key PEM', pemInput, 'Saved with 0600 permissions inside the app keys directory.');
+    if (initialPicked?.mode === 'pem') pemInput.value = initialPicked.pem;
+    const passphrase = input({ type: 'password', placeholder: 'Only needed for encrypted .ppk / legacy PEM keys' }) as HTMLInputElement;
     const error = h('p', { class: 'error', role: 'alert', hidden: true });
     const show = (m: string) => {
       error.textContent = m;
       error.hidden = false;
     };
+
+    const pickBtn = api
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'copybtn',
+            onclick: async () => {
+              const picked = await browseSupportedKeyFile(api);
+              if (!picked) return;
+              error.hidden = true;
+              if (!name.value.trim()) name.value = picked.suggestedName;
+              if (picked.mode === 'path') {
+                mode = 'path';
+                pathInput.value = picked.path;
+              } else {
+                mode = 'pem';
+                pemInput.value = picked.pem;
+              }
+              sync();
+            },
+          },
+          icon('folderOpen', 14),
+          'Add from File...',
+        )
+      : null;
+
+    const pathRow = pickBtn ? h('div', { class: 'input-with-btn' }, pathInput, pickBtn) : pathInput;
+    const pathField = field(
+      'Private key file',
+      pathRow,
+      'Allowed extensions: .pem, .key, .ppk, .openssh, .pk8 (and id_ed25519 / id_ecdsa / id_rsa). File stays in place.',
+    );
+    const pemField = field('Private key PEM', pemInput, 'Saved with 0600 permissions inside the app keys directory.');
 
     const radio = (val: 'path' | 'pem', label: string) =>
       h(
@@ -283,9 +434,13 @@ export function addKeyDialog(): Promise<AddKeyInput | null> {
         }),
         h('span', { text: label }),
       );
+    const modeGroup = h('div', { class: 'choices' }, radio('path', 'From file'), radio('pem', 'Paste private key'));
     const sync = () => {
       pathField.hidden = mode !== 'path';
       pemField.hidden = mode !== 'pem';
+      for (const r of modeGroup.querySelectorAll<HTMLInputElement>('input[type=radio]')) {
+        r.checked = r.value === mode;
+      }
     };
 
     const btn = h('button', { type: 'submit', class: 'primary', text: 'Add to Keychain' });
@@ -294,7 +449,7 @@ export function addKeyDialog(): Promise<AddKeyInput | null> {
       [
         error,
         field('Name', name, 'Optional.'),
-        h('div', { class: 'field' }, h('span', { class: 'label', text: 'Source' }), h('div', { class: 'choices' }, radio('path', 'File path'), radio('pem', 'Paste private key'))),
+        h('div', { class: 'field' }, h('span', { class: 'label', text: 'Source' }), modeGroup),
         pathField,
         pemField,
         field('Passphrase (optional)', passphrase),
@@ -302,8 +457,11 @@ export function addKeyDialog(): Promise<AddKeyInput | null> {
       actions('Cancel', btn, () => finish(null)),
       () => {
         if (mode === 'path') {
-          if (!pathInput.value.trim()) return show('Enter the path to the private key file.');
-          finish({ mode: 'path', name: name.value.trim(), path: pathInput.value.trim(), passphrase: passphrase.value || undefined });
+          const raw = pathInput.value.trim();
+          if (!raw) return show('Select a private key file or enter its path.');
+          const extCheck = isSupportedKeyFilename(raw);
+          if (!extCheck.ok) return show(extCheck.reason ?? 'Unsupported file extension.');
+          finish({ mode: 'path', name: name.value.trim(), path: raw, passphrase: passphrase.value || undefined });
         } else {
           if (!pemInput.value.trim()) return show('Paste the private key PEM.');
           finish({ mode: 'pem', name: name.value.trim(), pem: pemInput.value.trim(), passphrase: passphrase.value || undefined });
@@ -544,7 +702,25 @@ export function promptDialog(
   });
 }
 
-// ---- confirm ---------------------------------------------------------------------------------
+// ---- information ---------------------------------------------------------------------------
+
+/** Show `content` with a title and a Close button. */
+export function infoDialog(title: string, content: HTMLElement): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      close();
+      resolve();
+    };
+    const ok = h('button', { type: 'submit', class: 'primary', text: 'Close' });
+    const form = formCard(title, [content], h('div', { class: 'actions' }, ok), finish);
+    const close = open(form, finish);
+  });
+}
+
+// ---- confirm & dangerous command guard -------------------------------------------------------
 
 export function confirmDialog(title: string, text: string, confirmLabel: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -558,5 +734,199 @@ export function confirmDialog(title: string, text: string, confirmLabel: string)
     const yes = h('button', { type: 'submit', class: 'danger', text: confirmLabel });
     const form = formCard(title, [h('p', { text })], actions('Cancel', yes, () => finish(false)), () => finish(true));
     const close = open(form, () => finish(false));
+  });
+}
+
+/**
+ * Intercepts destructive shell commands (`rm -rf /`, `mkfs`, `dd of=/dev/sda`, fork bombs, etc.)
+ * before they execute. Focuses "Cancel" by default so pressing Enter or Esc safely aborts.
+ */
+export function dangerousCommandDialog(warning: DangerWarning, hostName?: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (allow: boolean) => {
+      if (done) return;
+      done = true;
+      close();
+      resolve(allow);
+    };
+
+    const cancelBtn = h('button', {
+      type: 'button',
+      class: 'primary',
+      onclick: () => finish(false),
+      text: 'Cancel Command',
+    }) as HTMLButtonElement;
+
+    const runBtn = h('button', {
+      type: 'button',
+      class: 'danger',
+      onclick: () => finish(true),
+      text: 'Run Anyway',
+    }) as HTMLButtonElement;
+
+    const card = h(
+      'div',
+      { class: 'form danger-guard' },
+      h(
+        'div',
+        { class: 'danger-head' },
+        h('span', { class: 'danger-icon' }, icon('warning', 20)),
+        h(
+          'div',
+          {},
+          h('h2', { text: warning.title }),
+          hostName ? h('p', { class: 'target', text: `Target server: ${hostName}` }) : null,
+        ),
+      ),
+      h('p', { class: 'error', role: 'alert', text: warning.reason }),
+      h(
+        'div',
+        { class: 'field' },
+        h('span', { class: 'label', text: 'Intercepted command' }),
+        h('pre', { class: 'danger-cmd mono', text: warning.command }),
+      ),
+      h(
+        'p',
+        {
+          class: 'note',
+          text: 'Cancelling prevents this command from executing on your server. You can configure Command Guard in Settings.',
+        },
+      ),
+      h('div', { class: 'actions' }, runBtn, cancelBtn),
+    );
+
+    const close = open(card, () => finish(false), true);
+    queueMicrotask(() => cancelBtn.focus());
+  });
+}
+
+// ---- connection security & encrypted SSH port tunnels ----------------------------------------
+
+export function securityAndTunnelsDialog(
+  api: Api,
+  host: Host,
+  sec: SessionSecurityInfo | null,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      close();
+      resolve();
+    };
+
+    const tunnelListEl = h('div', { class: 'tunnel-list' });
+    const localPortIn = input({ value: '15432', placeholder: 'Local port (e.g. 15432)', inputmode: 'numeric' }) as HTMLInputElement;
+    const remoteHostIn = input({ value: '127.0.0.1', placeholder: '127.0.0.1' }) as HTMLInputElement;
+    const remotePortIn = input({ value: '5432', placeholder: 'Remote port (e.g. 5432)', inputmode: 'numeric' }) as HTMLInputElement;
+    const errEl = h('p', { class: 'error', role: 'alert', hidden: true });
+
+    const refreshTunnels = async () => {
+      const all: TunnelInfo[] = await api.tunnelList();
+      const mine = all.filter((t) => t.hostId === host.id);
+      if (mine.length === 0) {
+        tunnelListEl.replaceChildren(
+          h('p', { class: 'note', text: 'No active port tunnels for this host. Forward internal VPS services (PostgreSQL, Redis, Docker, web panels) securely to 127.0.0.1 without opening firewall ports.' }),
+        );
+        return;
+      }
+      tunnelListEl.replaceChildren(
+        ...mine.map((t) =>
+          h(
+            'div',
+            { class: 'tunnel-row' },
+            h(
+              'div',
+              { class: 'tunnel-meta' },
+              h('span', { class: 'mono', text: `127.0.0.1:${t.localPort} -> ${t.remoteHost}:${t.remotePort}` }),
+              h('span', { class: 'sub', text: `${t.activeConnections} active · ${formatBytes(t.totalBytes)} transferred` }),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'ghost',
+                onclick: async () => {
+                  await api.tunnelClose(t.id);
+                  await refreshTunnels();
+                },
+              },
+              'Stop',
+            ),
+          ),
+        ),
+      );
+    };
+
+    const addTunnelBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'copybtn',
+        onclick: async () => {
+          errEl.hidden = true;
+          const lp = Number(localPortIn.value);
+          const rp = Number(remotePortIn.value);
+          if (!Number.isInteger(lp) || lp < 0 || lp > 65535 || !Number.isInteger(rp) || rp < 1 || rp > 65535) {
+            errEl.textContent = 'Enter valid port numbers (1-65535).';
+            errEl.hidden = false;
+            return;
+          }
+          try {
+            const opened = await api.tunnelOpen(host.id, lp, remoteHostIn.value.trim() || '127.0.0.1', rp);
+            toast(`Encrypted tunnel open on 127.0.0.1:${opened.localPort}`);
+            await refreshTunnels();
+          } catch (e) {
+            errEl.textContent = asConnectError(e).message;
+            errEl.hidden = false;
+          }
+        },
+      },
+      icon('tunnel', 14),
+      'Start tunnel',
+    );
+
+    const secFacts = sec
+      ? h(
+          'dl',
+          { class: 'facts' },
+          h('dt', { text: 'Transport & Identity' }),
+          h('dd', { class: 'mono', text: `SSH-2 (${sec.authMethod}) · ${sec.username}@${sec.host}:${sec.port}` }),
+          h('dt', { text: 'Verified Server Host Key', style: 'margin-top:8px' }),
+          h('dd', { class: 'mono', text: `${sec.serverKeyType} · ${sec.serverFingerprint || 'Pinned in known_hosts'}` }),
+          h('dt', { text: 'Protections Active', style: 'margin-top:8px' }),
+          h('dd', {
+            text: `Strict MITM changed-key refusal · ${sec.keepaliveSecs}s encrypted keepalive · ${sec.sharedChannels} multiplexed channel(s) · Zero stored passwords`,
+          }),
+          h('dt', { text: 'Connected', style: 'margin-top:8px' }),
+          h('dd', { text: timeAgo(sec.connectedAt) }),
+        )
+      : h('p', { class: 'note', text: 'Encrypted SSH-2 transport verified via pinned SHA-256 host key.' });
+
+    const doneBtn = h('button', { type: 'submit', class: 'primary', text: 'Done' });
+    const content = formCard(
+      `Connection Security · ${host.name}`,
+      [
+        secFacts,
+        h('h3', { class: 'subhead', text: 'Encrypted Local Port Forwarding (-L)' }),
+        errEl,
+        h(
+          'div',
+          { class: 'tunnel-form' },
+          field('Local 127.0.0.1 port', localPortIn),
+          field('Remote target host', remoteHostIn),
+          field('Remote port', remotePortIn),
+        ),
+        h('div', { class: 'inline-acts' }, addTunnelBtn),
+        tunnelListEl,
+      ],
+      h('div', { class: 'actions' }, doneBtn),
+      finish,
+    );
+
+    void refreshTunnels();
+    const close = open(content, finish, true);
   });
 }

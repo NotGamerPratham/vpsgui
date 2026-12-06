@@ -3,14 +3,17 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
 import { asConnectError, type Api } from './api';
-import { changedKeyDialog, credentialsDialog, type Credentials } from './dialogs';
-import { h, icon, LITE, TOUCH } from './dom';
-import { applyCtrl, toBytes } from './logic';
-import type { Host } from './types';
+import {
+  changedKeyDialog,
+  credentialsDialog,
+  dangerousCommandDialog,
+  type Credentials,
+} from './dialogs';
+import { copyText, h, icon, LITE, toast, TOUCH } from './dom';
+import { applyCtrl, detectDangerousCommand, explainConnectError, resolveFontStack, toBytes } from './logic';
+import { DEFAULT_SETTINGS, type Host, type Settings } from './types';
 
 export type SessionState = 'connecting' | 'open' | 'closed';
-
-const FONT = '"Cascadia Mono", "JetBrains Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
 
 /** One terminal and the connection behind it. */
 export class Session {
@@ -25,23 +28,38 @@ export class Session {
   private disposed = false;
   // Bytes drawn before the core told us this session's id; acknowledged as soon as it does.
   private owed = 0;
+  private lineBuf = '';
+  private guarding = false;
+  /** This tab's connection log, kept so a failure can be copied in full. */
+  readonly log: string[] = [];
+  private failEl: HTMLElement | null = null;
 
   constructor(
     readonly host: Host,
     theme: ITheme,
+    settings: Settings,
+    private readonly getSettings: () => Settings,
     private readonly api: Api,
     private readonly ctrl: () => boolean,
     private readonly clearCtrl: () => void,
+    private readonly dispatchBytes: (origin: Session, bytes: number[]) => void,
+    private readonly onActivity: () => void,
   ) {
     this.el = h('div', { class: 'sess', hidden: true });
+    const defaultSize = TOUCH ? Math.max(12, settings.fontSize - 1) : settings.fontSize;
     this.term = new Terminal({
       theme,
-      fontFamily: FONT,
-      fontSize: TOUCH ? 13 : 14,
-      cursorBlink: !LITE,
+      fontFamily: resolveFontStack(settings.fontFamily),
+      fontSize: defaultSize,
+      lineHeight: settings.lineHeight,
+      letterSpacing: settings.letterSpacing,
+      cursorStyle: settings.cursorStyle,
+      cursorBlink: LITE || settings.reduceMotion ? false : settings.cursorBlink,
       // A full-screen app (top, vim) is unaffected; this only bounds what scrolls back, which is the
       // memory a long session costs. Smaller on small devices.
-      scrollback: LITE ? 1000 : 5000,
+      scrollback: LITE ? Math.min(settings.scrollback, 2000) : settings.scrollback,
+      minimumContrastRatio: settings.minimumContrast,
+      screenReaderMode: settings.screenReaderMode,
       allowProposedApi: true,
       macOptionIsMeta: true,
       smoothScrollDuration: 0,
@@ -49,22 +67,118 @@ export class Session {
     this.term.loadAddon(this.fit);
     this.term.open(this.el);
 
-    this.term.onData((data) => {
-      if (this.id === null) return;
-      let out = data;
-      if (this.ctrl()) {
-        out = applyCtrl(data);
-        this.clearCtrl();
+    this.term.onSelectionChange(() => {
+      if (this.getSettings().copyOnSelect) {
+        const sel = this.term.getSelection();
+        if (sel) void copyText(sel);
       }
-      void this.api.write(this.id, toBytes(out));
+    });
+
+    this.term.onBell(() => {
+      if (this.getSettings().bellMode === 'visual') {
+        this.el.classList.remove('bell-flash');
+        void this.el.offsetWidth;
+        this.el.classList.add('bell-flash');
+      }
+    });
+
+    this.term.onData((data) => {
+      void this.handleInput(data);
     });
     // Mouse reports in the legacy encoding arrive as binary strings, one char per byte.
     this.term.onBinary((data) => {
-      if (this.id !== null) void this.api.write(this.id, Array.from(data, (c) => c.charCodeAt(0) & 0xff));
+      this.onActivity();
+      if (this.id !== null) {
+        this.dispatchBytes(
+          this,
+          Array.from(data, (c) => c.charCodeAt(0) & 0xff),
+        );
+      }
     });
     this.term.onResize(({ cols, rows }) => {
       if (this.id !== null) void this.api.resize(this.id, cols, rows);
     });
+  }
+
+  applySettings(settings: Settings): void {
+    const o = this.term.options;
+    o.fontFamily = resolveFontStack(settings.fontFamily);
+    o.fontSize = TOUCH ? Math.max(12, settings.fontSize - 1) : settings.fontSize;
+    o.lineHeight = settings.lineHeight;
+    o.letterSpacing = settings.letterSpacing;
+    o.cursorStyle = settings.cursorStyle;
+    o.cursorBlink = LITE || settings.reduceMotion ? false : settings.cursorBlink;
+    o.scrollback = LITE ? Math.min(settings.scrollback, 2000) : settings.scrollback;
+    o.minimumContrastRatio = settings.minimumContrast;
+    o.screenReaderMode = settings.screenReaderMode;
+  }
+
+  private async handleInput(data: string): Promise<void> {
+    if (this.id === null || this.guarding) return;
+    this.onActivity();
+
+    let out = data;
+    if (this.ctrl()) {
+      out = applyCtrl(data);
+      this.clearCtrl();
+    }
+
+    const guardOn = this.getSettings().commandGuard;
+
+    // Multi-character input (paste / IME): inspect before sending a single byte.
+    if (out.length > 1) {
+      if (guardOn) {
+        const warn = detectDangerousCommand(this.lineBuf + out);
+        if (warn) {
+          this.guarding = true;
+          const allow = await dangerousCommandDialog(warn, this.host.name);
+          this.guarding = false;
+          this.term.focus();
+          if (!allow) return;
+        }
+      }
+      const parts = (this.lineBuf + out).split(/\r\n|\r|\n/);
+      this.lineBuf = (parts[parts.length - 1] ?? '').slice(-1024);
+      this.dispatchBytes(this, toBytes(out));
+      return;
+    }
+
+    // Enter pressed: inspect the accumulated command line before sending `\r`.
+    if (out === '\r' || out === '\n') {
+      const cmd = this.lineBuf.trim();
+      this.lineBuf = '';
+      if (guardOn && cmd) {
+        const warn = detectDangerousCommand(cmd);
+        if (warn) {
+          this.guarding = true;
+          const allow = await dangerousCommandDialog(warn, this.host.name);
+          this.guarding = false;
+          this.term.focus();
+          if (!allow) {
+            // Abort the unexecuted command line on the remote shell prompt cleanly.
+            this.dispatchBytes(this, [0x03]);
+            return;
+          }
+        }
+      }
+      this.dispatchBytes(this, toBytes(out));
+      return;
+    }
+
+    if (out === '\x7f' || out === '\x08') {
+      this.lineBuf = this.lineBuf.slice(0, -1);
+    } else if (out === '\x03' || out === '\x15') {
+      this.lineBuf = '';
+    } else if (out === '\x17') {
+      this.lineBuf = this.lineBuf.replace(/\S+\s*$/, '');
+    } else if (out.startsWith('\x1b')) {
+      // Escape / arrow history sequence resets our local line guess safely.
+      this.lineBuf = '';
+    } else if (out >= ' ' && out <= '~') {
+      this.lineBuf = (this.lineBuf + out).slice(-1024);
+    }
+
+    this.dispatchBytes(this, toBytes(out));
   }
 
   /** Output from the server. Joined and drawn once per frame, and acknowledged once drawn. */
@@ -106,6 +220,47 @@ export class Session {
     void this.api.resize(id, this.term.cols, this.term.rows);
   }
 
+  /** One line of the connection log, drawn dim in the terminal while it connects. */
+  logStep(line: string): void {
+    this.log.push(line);
+    // Control characters from a server name or error text must not drive the terminal.
+    const clean = Array.from(line, (c) => (c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f ? ' ' : c)).join('');
+    this.term.write(`\x1b[2m${clean}\x1b[0m\r\n`);
+  }
+
+  /**
+   * A failed connection: what went wrong, what to do about it, and buttons to act, over the
+   * terminal (whose log above shows the last step that worked).
+   */
+  showFailure(code: string, message: string, actions: { retry: () => void; close: () => void }): void {
+    this.clearFailure();
+    const { title, hint } = explainConnectError(code);
+    const copy = h('button', { type: 'button', class: 'ghost', text: 'Copy details' });
+    copy.addEventListener('click', () => {
+      const details = [`${title}: ${message}`, `Host: ${this.host.username}@${this.host.host}:${this.host.port}`, '', ...this.log].join('\n');
+      void copyText(details).then(() => toast('Copied.'));
+    });
+    const retry = h('button', { type: 'button', class: 'primary', text: 'Retry' });
+    retry.addEventListener('click', () => actions.retry());
+    const close = h('button', { type: 'button', class: 'ghost', text: 'Close tab' });
+    close.addEventListener('click', () => actions.close());
+    this.failEl = h(
+      'div',
+      { class: 'sess-fail', role: 'alert', 'data-code': code },
+      h('div', { class: 'sess-fail-head' }, icon('warning', 18), h('strong', { text: title })),
+      h('p', { class: 'sess-fail-msg', text: message }),
+      h('p', { class: 'sess-fail-hint', text: hint }),
+      h('div', { class: 'sess-fail-acts' }, retry, copy, close),
+    );
+    this.el.append(this.failEl);
+    retry.focus();
+  }
+
+  clearFailure(): void {
+    this.failEl?.remove();
+    this.failEl = null;
+  }
+
   say(message: string, color: 'red' | 'dim' = 'dim'): void {
     const code = color === 'red' ? '31' : '2';
     this.term.write(`\r\n\x1b[${code}m${message}\x1b[0m\r\n`);
@@ -122,9 +277,17 @@ export class Session {
 /** The open sessions, the tab strip, and the sign-in flow that creates them. */
 export class Sessions {
   readonly list: Session[] = [];
+  /** Asked before a tab is closed; false keeps it open (scheduled commands wait in it). */
+  beforeClose: (s: Session) => Promise<boolean> = async () => true;
+  /** True when the tab has scheduled commands, which must not be auto-locked away. */
+  hasSchedules: (s: Session) => boolean = () => false;
+  private traces = new Map<string, Session>();
   active: Session | null = null;
   ctrl = false;
+  broadcast = false;
   private theme: ITheme;
+  private settings: Settings = { ...DEFAULT_SETTINGS };
+  private lastActivityMs = Date.now();
   private glReady: Promise<typeof import('@xterm/addon-webgl') | null> | null = null;
 
   constructor(
@@ -132,9 +295,11 @@ export class Sessions {
     private readonly stage: HTMLElement,
     private readonly tabs: HTMLElement,
     theme: ITheme,
+    initialSettings: Settings,
     private readonly changed: () => void,
   ) {
     this.theme = theme;
+    this.settings = { ...initialSettings };
     // Refit when the window or the soft keyboard changes the space, once per frame at most.
     let queued = 0;
     const refit = () => {
@@ -146,6 +311,81 @@ export class Sessions {
     };
     new ResizeObserver(refit).observe(this.stage);
     window.visualViewport?.addEventListener('resize', refit);
+
+    // Idle auto-lock timer: disconnects unattended open SSH sessions when configured in Settings.
+    window.setInterval(() => this.checkIdleTimeout(), 20_000);
+  }
+
+  private touchActivity(): void {
+    this.lastActivityMs = Date.now();
+  }
+
+  private checkIdleTimeout(): void {
+    const mins = this.settings.idleTimeoutMins;
+    if (!mins || mins <= 0) return;
+    const openOnes = this.list.filter((s) => s.state === 'open' && s.id !== null && !this.hasSchedules(s));
+    if (openOnes.length === 0) return;
+    if (Date.now() - this.lastActivityMs < mins * 60_000) return;
+
+    for (const s of openOnes) {
+      if (s.id !== null) void this.api.close(s.id);
+      s.state = 'closed';
+      s.say(`[Session auto-locked after ${mins} min of inactivity]`, 'dim');
+    }
+    this.lastActivityMs = Date.now();
+    toast(`Closed idle SSH sessions (${mins}m timeout).`);
+    this.render();
+  }
+
+  setSettings(next: Settings): void {
+    this.settings = { ...next };
+    for (const s of this.list) s.applySettings(this.settings);
+    this.refit();
+  }
+
+  getSettings(): Settings {
+    return this.settings;
+  }
+
+  /** A line of a connection attempt's log, from the core. */
+  progress(trace: string, line: string): void {
+    const s = this.traces.get(trace);
+    if (s && this.list.includes(s)) s.logStep(line);
+  }
+
+  /** Type `text` into one tab only (never broadcast). False when that tab is not connected. */
+  sendTo(s: Session, text: string): boolean {
+    if (s.state !== 'open' || s.id === null || !this.list.includes(s)) return false;
+    void this.api.write(s.id, toBytes(text));
+    return true;
+  }
+
+  /** Close a tab, asking first when something is waiting in it. */
+  async requestRemove(s: Session): Promise<void> {
+    if (!(await this.beforeClose(s))) return;
+    this.remove(s);
+  }
+
+  /** Open a closed tab's host again. */
+  reconnect(s: Session | null = this.active): void {
+    if (s && s.state === 'closed') void this.open(s.host);
+  }
+
+  /** Switch to the tab `delta` away, wrapping around. */
+  cycle(delta: number): void {
+    if (this.list.length < 2 || !this.active) return;
+    const i = this.list.indexOf(this.active);
+    this.activate(this.list[(i + delta + this.list.length) % this.list.length]);
+  }
+
+  private writeTargets(origin: Session, bytes: number[]): void {
+    if (this.broadcast && this.list.length > 1) {
+      for (const s of this.list) {
+        if (s.state === 'open' && s.id !== null) void this.api.write(s.id, bytes);
+      }
+    } else if (origin.id !== null) {
+      void this.api.write(origin.id, bytes);
+    }
   }
 
   private loadGl(): Promise<typeof import('@xterm/addon-webgl') | null> {
@@ -175,14 +415,37 @@ export class Sessions {
     for (const s of this.list) s.el.hidden = s !== session;
     this.refit();
     session.term.focus();
+    if (this.list.length < 2 && this.broadcast) {
+      this.broadcast = false;
+    }
     this.render();
   }
 
-  /** Send text to the active session as if typed. */
+  /** Send text to the active session (or all open sessions if broadcast is on), checking Command Guard first. */
+  async sendGuarded(text: string, checkDanger = true): Promise<boolean> {
+    const s = this.active;
+    if (!s || s.id === null || s.state !== 'open') return false;
+    this.touchActivity();
+    if (checkDanger && this.settings.commandGuard) {
+      const warn = detectDangerousCommand(text);
+      if (warn) {
+        const targetLabel = this.broadcast && this.list.length > 1 ? `All ${this.list.length} open hosts` : s.host.name;
+        const allow = await dangerousCommandDialog(warn, targetLabel);
+        s.term.focus();
+        if (!allow) return false;
+      }
+    }
+    this.writeTargets(s, toBytes(text));
+    s.term.focus();
+    return true;
+  }
+
+  /** Send text immediately (used for mobile modifier keys like Esc, Tab, arrows). */
   send(text: string): boolean {
     const s = this.active;
-    if (!s || s.id === null) return false;
-    void this.api.write(s.id, toBytes(text));
+    if (!s || s.id === null || s.state !== 'open') return false;
+    this.touchActivity();
+    this.writeTargets(s, toBytes(text));
     s.term.focus();
     return true;
   }
@@ -196,10 +459,20 @@ export class Sessions {
   }
 
   private create(host: Host): Session {
-    const s = new Session(host, this.theme, this.api, () => this.ctrl, () => {
-      this.ctrl = false;
-      this.changed();
-    });
+    const s = new Session(
+      host,
+      this.theme,
+      this.settings,
+      () => this.settings,
+      this.api,
+      () => this.ctrl,
+      () => {
+        this.ctrl = false;
+        this.changed();
+      },
+      (origin, bytes) => this.writeTargets(origin, bytes),
+      () => this.touchActivity(),
+    );
     this.list.push(s);
     this.stage.append(s.el);
     this.activate(s);
@@ -227,6 +500,9 @@ export class Sessions {
       this.active = null;
       if (next) this.activate(next);
     }
+    if (this.list.length < 2 && this.broadcast) {
+      this.broadcast = false;
+    }
     this.render();
   }
 
@@ -236,6 +512,9 @@ export class Sessions {
     if (!s) return;
     s.state = 'closed';
     s.say(reason ? `[${reason}]` : '[connection closed]', reason ? 'red' : 'dim');
+    if (this.list.length < 2 && this.broadcast) {
+      this.broadcast = false;
+    }
     this.render();
   }
 
@@ -257,25 +536,32 @@ export class Sessions {
     }
 
     const s = this.create(host);
-    s.say(`Connecting to ${host.username}@${host.host}:${host.port}...`);
+    s.logStep(`Connecting to ${host.username}@${host.host}:${host.port}`);
     for (let attempt = 0; attempt < 5; attempt++) {
       s.state = 'connecting';
+      s.clearFailure();
       this.render();
+      const traceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      this.traces.set(traceId, s);
       try {
         s.fit.fit();
-        const id = await this.api.connect({ hostId: host.id, ...creds, cols: s.term.cols, rows: s.term.rows }, (b) => s.feed(b));
+        const id = await this.api.connect({ hostId: host.id, ...creds, cols: s.term.cols, rows: s.term.rows, traceId }, (b) => s.feed(b));
+        this.traces.delete(traceId);
         // The tab was closed while this was connecting: nothing is left to show it, so hang up.
         if (!this.list.includes(s)) {
           void this.api.close(id);
           return;
         }
-        s.term.reset();
+        // The log stays above the shell's first output, so how the connection went can be read back.
+        s.term.write('\r\n');
         s.opened(id);
         this.render();
         s.term.focus();
         return;
       } catch (e) {
+        this.traces.delete(traceId);
         const err = asConnectError(e);
+        s.logStep(`Failed: ${err.message}`);
         if (err.code === 'passphrase' || err.code === 'auth' || err.code === 'key_missing') {
           const next = await credentialsDialog(host, err.message);
           if (next) {
@@ -289,12 +575,23 @@ export class Sessions {
           }
         }
         s.state = 'closed';
-        s.say(err.message, 'red');
+        s.showFailure(err.code, err.message, {
+          retry: () => void this.open(host),
+          close: () => this.remove(s),
+        });
         this.render();
         return;
       }
     }
     s.state = 'closed';
+    if (this.list.length < 2 && this.broadcast) {
+      this.broadcast = false;
+    }
+    this.render();
+  }
+
+  /** Redraw the tab strip (a schedule was added or finished). */
+  refreshTabs(): void {
     this.render();
   }
 
@@ -305,8 +602,8 @@ export class Sessions {
         h(
           'div',
           { class: 'tab', role: 'tab', 'aria-selected': String(s === this.active), 'data-state': s.state },
-          h('button', { type: 'button', class: 'tab-main', onclick: () => this.activate(s) }, h('i', { class: 'dot' }), h('span', { text: s.host.name })),
-          h('button', { type: 'button', class: 'tab-x', 'aria-label': `Close ${s.host.name}`, onclick: () => this.remove(s) }, icon('close', 13)),
+          h('button', { type: 'button', class: 'tab-main', onclick: () => this.activate(s) }, h('i', { class: 'dot' }), h('span', { text: s.host.name }), this.hasSchedules(s) ? h('span', { class: 'tab-sched', title: 'Has scheduled commands' }, icon('history', 12)) : null),
+          h('button', { type: 'button', class: 'tab-x', 'aria-label': `Close ${s.host.name}`, onclick: () => void this.requestRemove(s) }, icon('close', 13)),
         ),
       ),
     );

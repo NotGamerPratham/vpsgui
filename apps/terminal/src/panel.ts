@@ -1,6 +1,15 @@
 import { asConnectError, type Api } from './api';
-import { addKeyDialog, confirmDialog, generateKeyDialog, hostDialog, keyDetailDialog, snippetDialog } from './dialogs';
+import {
+  addKeyDialog,
+  browseSupportedKeyFile,
+  confirmDialog,
+  generateKeyDialog,
+  hostDialog,
+  keyDetailDialog,
+  snippetDialog,
+} from './dialogs';
 import { $, copyText, h, icon, toast, type IconName } from './dom';
+import { openLiveVpsModal } from './live';
 import { filterHosts, filterKeys, filterSnippets, hostLabel, keyShortType, recentHosts, snippetKeystrokes, timeAgo } from './logic';
 import type { Sessions } from './session';
 import { THEMES } from './themes';
@@ -25,6 +34,8 @@ interface Deps {
   onOpened?: () => void;
   /** A host was picked for SFTP file transfer. */
   onOpenSftp?: (host: Host) => void;
+  /** Open the full Settings page (fonts, accessibility, security). */
+  onOpenSettings?: () => void;
   /** Called after hosts/keys/snippets mutated so sibling panel instances reload too. */
   onDataChanged?: () => void;
 }
@@ -77,6 +88,13 @@ export class Panel {
     return this.hosts;
   }
 
+  /** Show the hosts list with its search box focused. */
+  startSearch(): void {
+    this.show('hosts');
+    this.searching = true;
+    this.render();
+  }
+
   show(tab: Tab): void {
     if (tab === this.tab) return;
     this.tab = tab;
@@ -98,7 +116,7 @@ export class Panel {
     }
 
     const view = h('div', { class: 'view', 'data-tab': this.tab });
-    if (this.tab === 'hosts' || this.tab === 'keychain' || this.tab === 'snippets') {
+    if (this.tab === 'hosts' || this.tab === 'keychain' || this.tab === 'snippets' || this.tab === 'themes') {
       view.append(this.toolbar());
     }
     const list = h('div', { class: 'list', role: 'list' });
@@ -140,6 +158,19 @@ export class Panel {
       );
     }
 
+    if (this.tab === 'themes') {
+      return h(
+        'div',
+        { class: 'toolbar' },
+        h(
+          'button',
+          { type: 'button', class: 'newbtn', 'data-act': 'open-settings' },
+          icon('settings', 15),
+          'Fonts & Accessibility',
+        ),
+      );
+    }
+
     if (this.tab === 'keychain') {
       return h(
         'div',
@@ -148,7 +179,18 @@ export class Panel {
           'div',
           { class: 'toolbar-group' },
           h('button', { type: 'button', class: 'newbtn accent', 'data-act': 'generate-key' }, icon('generate', 14), 'Generate'),
-          h('button', { type: 'button', class: 'newbtn', 'data-act': 'add-key' }, icon('plus', 15), 'Add Key'),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'newbtn',
+              'data-act': 'add-key-file',
+              title: 'Open file explorer (.pem, .key, .ppk, .openssh, .pk8)',
+            },
+            icon('folderOpen', 14),
+            'Add from File',
+          ),
+          h('button', { type: 'button', class: 'newbtn', 'data-act': 'add-key' }, icon('plus', 15), 'Paste Key'),
         ),
         h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Search', onclick: () => ((this.searching = true), this.render()) }, icon('search', 16)),
       );
@@ -226,6 +268,19 @@ export class Panel {
       h(
         'span',
         { class: 'acts' },
+        live
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'iconbtn run',
+                'data-act': 'open-live',
+                'aria-label': `Live VPS metrics and users on ${x.name}`,
+                title: 'Live VPS & connected users',
+              },
+              icon('activity', 14),
+            )
+          : null,
         h('button', { type: 'button', class: 'iconbtn sftp-act', 'data-act': 'open-sftp', 'aria-label': `Open SFTP for ${x.name}`, title: 'SFTP files' }, icon('sftp', 14)),
         history ? null : h('button', { type: 'button', class: 'iconbtn', 'data-act': 'edit-host', 'aria-label': `Edit ${x.name}`, title: 'Edit host' }, icon('edit', 14)),
         history ? null : h('button', { type: 'button', class: 'iconbtn', 'data-act': 'delete-host', 'aria-label': `Delete ${x.name}`, title: 'Delete host' }, icon('trash', 14)),
@@ -289,7 +344,7 @@ export class Panel {
     try {
       switch (act) {
         case 'new-host': {
-          const v = await hostDialog(undefined, this.keys);
+          const v = await hostDialog(undefined, this.keys, this.d.api);
           if (v) {
             await this.d.api.saveHost(v);
             await this.notifyChanged();
@@ -298,7 +353,7 @@ export class Panel {
         }
         case 'edit-host': {
           if (!host) break;
-          const v = await hostDialog(host, this.keys);
+          const v = await hostDialog(host, this.keys, this.d.api);
           if (v) {
             await this.d.api.saveHost(v);
             await this.notifyChanged();
@@ -325,6 +380,16 @@ export class Panel {
             this.d.onOpenSftp?.(host);
           }
           break;
+        case 'open-live':
+          if (host) {
+            document.body.classList.remove('panel-open');
+            await openLiveVpsModal(this.d.api, host);
+          }
+          break;
+        case 'open-settings':
+          document.body.classList.remove('panel-open');
+          this.d.onOpenSettings?.();
+          break;
         case 'generate-key': {
           const input = await generateKeyDialog();
           if (input) {
@@ -335,8 +400,22 @@ export class Panel {
           }
           break;
         }
+        case 'add-key-file': {
+          const picked = await browseSupportedKeyFile(this.d.api);
+          if (!picked) break;
+          const input = await addKeyDialog(this.d.api, picked);
+          if (input) {
+            const added =
+              input.mode === 'path'
+                ? await this.d.api.addKeyPath(input.name, input.path, input.passphrase)
+                : await this.d.api.importKeyPem(input.name, input.pem, input.passphrase);
+            await this.notifyChanged();
+            toast(`Added "${added.name}" to Keychain.`);
+          }
+          break;
+        }
         case 'add-key': {
-          const input = await addKeyDialog();
+          const input = await addKeyDialog(this.d.api);
           if (input) {
             const added =
               input.mode === 'path'
@@ -397,13 +476,13 @@ export class Panel {
         case 'run': {
           if (!snippet) break;
           const run = act === 'run';
-          if (this.d.sessions.send(snippetKeystrokes(snippet.command, run))) {
+          if (await this.d.sessions.sendGuarded(snippetKeystrokes(snippet.command, run), run)) {
             const row = target.closest<HTMLElement>('.row');
             row?.classList.remove('sent');
             void row?.offsetWidth;
             row?.classList.add('sent');
             if (matchMedia('(max-width: 820px)').matches) document.body.classList.remove('panel-open');
-          } else {
+          } else if (!this.d.sessions.active || this.d.sessions.active.state !== 'open') {
             toast('Connect to a host first.');
           }
           break;

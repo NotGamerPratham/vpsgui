@@ -13,6 +13,7 @@
           <h1 class="home-title"><span class="who">vpsgui</span><span class="dollar">$</span> terminal</h1>
           <div class="home-actions">
             <button id="home-sftp" type="button" class="updatebtn"></button>
+            <button id="home-settings" type="button" class="updatebtn"></button>
             <button id="update" type="button" class="updatebtn"></button>
           </div>
         </header>
@@ -23,13 +24,18 @@
         <div id="bar">
           <button id="homebtn" type="button" class="iconbtn" aria-label="Back to hosts" title="Hosts"></button>
           <button id="term-sftp" type="button" class="iconbtn" aria-label="Open SFTP for active host" title="SFTP files"></button>
+          <button id="term-settings" type="button" class="iconbtn" aria-label="Open settings" title="Settings (fonts, accessibility, security)"></button>
+          <button id="term-schedule" type="button" class="iconbtn" aria-label="Scheduled commands" title="Schedule commands (Ctrl+Shift+S)"></button>
+          <button id="term-install" type="button" class="iconbtn" aria-label="Install VPSGUI on this host" title="Install VPSGUI on this host (Ctrl+Shift+I)"></button>
           <div id="tabs" hidden></div>
+          <div id="bar-hud"></div>
         </div>
         <div id="term"></div>
         <div id="keybar" hidden></div>
         <div id="sweep" aria-hidden="true"></div>
       </main>
       <section id="sftp" aria-label="SFTP file transfer"></section>
+      <section id="settings" aria-label="Settings"></section>
       <aside id="panel" aria-label="Hosts, keychain, snippets, history and themes"></aside>
       <button id="toggle" type="button" aria-label="Show or hide the panel"></button>
     </div>

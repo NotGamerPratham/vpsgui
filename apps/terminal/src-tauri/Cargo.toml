@@ -21,7 +21,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tauri = { version = "2", features = [] }
 thiserror = "2.0.21"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "fs"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "fs", "io-util"] }
 uuid = { version = "1.20.0", features = ["v4"] }
 
 # Small and quick to start matters more here than the last few percent of peak speed: this runs on

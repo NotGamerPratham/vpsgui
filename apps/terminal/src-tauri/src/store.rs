@@ -66,15 +66,108 @@ pub struct Snippet {
     pub command: String,
 }
 
+fn default_theme() -> String {
+    "obsidian".into()
+}
+fn default_font_family() -> String {
+    "jetbrains".into()
+}
+fn default_font_size() -> u16 {
+    14
+}
+fn default_line_height() -> f32 {
+    1.2
+}
+fn default_cursor_style() -> String {
+    "block".into()
+}
+fn default_true() -> bool {
+    true
+}
+fn default_scrollback() -> u32 {
+    5000
+}
+fn default_ui_scale() -> u16 {
+    100
+}
+fn default_min_contrast() -> f32 {
+    1.0
+}
+fn default_bell_mode() -> String {
+    "visual".into()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
+    #[serde(default = "default_font_size")]
+    pub font_size: u16,
+    #[serde(default = "default_line_height")]
+    pub line_height: f32,
+    #[serde(default)]
+    pub letter_spacing: f32,
+    #[serde(default = "default_cursor_style")]
+    pub cursor_style: String,
+    #[serde(default = "default_true")]
+    pub cursor_blink: bool,
+    #[serde(default = "default_scrollback")]
+    pub scrollback: u32,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: u16,
+    #[serde(default)]
+    pub high_contrast: bool,
+    #[serde(default)]
+    pub reduce_motion: bool,
+    #[serde(default = "default_min_contrast")]
+    pub minimum_contrast: f32,
+    #[serde(default)]
+    pub screen_reader_mode: bool,
+    #[serde(default = "default_bell_mode")]
+    pub bell_mode: String,
+    #[serde(default)]
+    pub copy_on_select: bool,
+    #[serde(default = "default_true")]
+    pub command_guard: bool,
+    #[serde(default)]
+    pub idle_timeout_mins: u16,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "obsidian".into() }
+        Settings {
+            theme: default_theme(),
+            font_family: default_font_family(),
+            font_size: default_font_size(),
+            line_height: default_line_height(),
+            letter_spacing: 0.0,
+            cursor_style: default_cursor_style(),
+            cursor_blink: true,
+            scrollback: default_scrollback(),
+            ui_scale: default_ui_scale(),
+            high_contrast: false,
+            reduce_motion: false,
+            minimum_contrast: default_min_contrast(),
+            screen_reader_mode: false,
+            bell_mode: default_bell_mode(),
+            copy_on_select: false,
+            command_guard: true,
+            idle_timeout_mins: 0,
+        }
     }
+}
+
+/// A trusted host entry returned to the Settings / Security inspector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownHostEntry {
+    pub host: String,
+    pub port: u16,
+    pub key_type: String,
+    pub fingerprint: String,
 }
 
 /// A host key the person has trusted.
@@ -294,16 +387,34 @@ impl Store {
         host.name = host.name.trim().to_string();
         host.host = host.host.trim().to_string();
         host.username = host.username.trim().to_string();
-        if host.host.is_empty() || host.host.contains(char::is_whitespace) {
-            return Err(StoreError::Invalid("Enter the server's address.".into()));
+        if host.host.is_empty()
+            || host.host.contains(char::is_whitespace)
+            || host.host.chars().any(char::is_control)
+            || host.host.starts_with('-')
+        {
+            return Err(StoreError::Invalid("Enter a valid server hostname or IP address.".into()));
         }
-        if host.username.is_empty() {
-            return Err(StoreError::Invalid("Enter the user name to sign in as.".into()));
+        if host.username.is_empty()
+            || host.username.chars().any(char::is_control)
+            || host.username.starts_with('-')
+        {
+            return Err(StoreError::Invalid("Enter a valid user name to sign in as.".into()));
         }
         if host.port == 0 {
             return Err(StoreError::Invalid("Port must be 1-65535.".into()));
         }
-        if host.auth == AuthKind::Key && host.key_path.as_deref().map_or(false, |p| p.trim().is_empty()) {
+        if host.auth == AuthKind::Key {
+            if let Some(ref kp) = host.key_path {
+                let trimmed = kp.trim();
+                if trimmed.is_empty() {
+                    host.key_path = None;
+                } else {
+                    crate::picker::validate_supported_key_path(&expand_home(trimmed), false)
+                        .map_err(StoreError::Invalid)?;
+                    host.key_path = Some(trimmed.to_string());
+                }
+            }
+        } else {
             host.key_path = None;
         }
         if host.name.is_empty() {
@@ -360,6 +471,8 @@ impl Store {
             return Err(StoreError::Invalid("Enter the path to the private key file.".into()));
         }
         let expanded = expand_home(trimmed_path);
+        crate::picker::validate_supported_key_path(&expanded, false)
+            .map_err(StoreError::Invalid)?;
         let raw_pem = fs::read_to_string(&expanded).map_err(|e| {
             StoreError::Invalid(format!("Could not read {}: {e}", expanded.display()))
         })?;
@@ -588,14 +701,55 @@ impl Store {
         self.read("settings")
     }
 
-    pub fn set_theme(&self, theme: &str) -> Result<Settings, StoreError> {
+    pub fn save_settings(&self, mut s: Settings) -> Result<Settings, StoreError> {
         let _guard = self.lock.lock().unwrap();
-        let settings = Settings { theme: theme.to_string() };
-        self.write("settings", &settings)?;
-        Ok(settings)
+        if s.theme.trim().is_empty() {
+            s.theme = default_theme();
+        }
+        if s.font_family.trim().is_empty() {
+            s.font_family = default_font_family();
+        }
+        s.font_size = s.font_size.clamp(11, 26);
+        s.line_height = s.line_height.clamp(1.0, 1.8);
+        s.letter_spacing = s.letter_spacing.clamp(0.0, 3.0);
+        if !matches!(s.cursor_style.as_str(), "block" | "underline" | "bar") {
+            s.cursor_style = default_cursor_style();
+        }
+        s.scrollback = s.scrollback.clamp(500, 50_000);
+        s.ui_scale = s.ui_scale.clamp(85, 135);
+        s.minimum_contrast = s.minimum_contrast.clamp(1.0, 21.0);
+        if !matches!(s.bell_mode.as_str(), "visual" | "none") {
+            s.bell_mode = default_bell_mode();
+        }
+        s.idle_timeout_mins = s.idle_timeout_mins.min(480);
+        self.write("settings", &s)?;
+        Ok(s)
+    }
+
+    pub fn set_theme(&self, theme: &str) -> Result<Settings, StoreError> {
+        let mut current = self.settings();
+        current.theme = theme.to_string();
+        self.save_settings(current)
     }
 
     // ---- trusted host keys -------------------------------------------------------------------
+
+    pub fn known_hosts(&self) -> Vec<KnownHostEntry> {
+        let known: BTreeMap<String, KnownHost> = self.read("known_hosts");
+        known
+            .into_iter()
+            .filter_map(|(id, kh)| {
+                let (h, p_str) = id.rsplit_once(':')?;
+                let port = p_str.parse::<u16>().ok()?;
+                Some(KnownHostEntry {
+                    host: h.to_string(),
+                    port,
+                    key_type: kh.key_type,
+                    fingerprint: kh.fingerprint,
+                })
+            })
+            .collect()
+    }
 
     /// `host:port` is the identity: the same address on another port is a different server.
     pub fn host_key_id(host: &str, port: u16) -> String {
@@ -609,6 +763,11 @@ impl Store {
             Some(k) if k.fingerprint == fingerprint => HostKeyCheck::Known,
             Some(k) => HostKeyCheck::Changed { trusted: k.fingerprint.clone() },
         }
+    }
+
+    pub fn known_host(&self, host: &str, port: u16) -> Option<KnownHost> {
+        let known: BTreeMap<String, KnownHost> = self.read("known_hosts");
+        known.get(&Self::host_key_id(host, port)).cloned()
     }
 
     pub fn trust_host_key(&self, host: &str, port: u16, key_type: &str, fingerprint: &str) -> Result<(), StoreError> {
@@ -822,6 +981,45 @@ mod tests {
         store.delete_key(&imported.id).unwrap();
         assert!(!Path::new(&imported.path).exists());
         assert!(store.keys().is_empty());
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn settings_upgrade_clamp_and_preserve_across_theme_changes() {
+        let (store, dir) = temp_store();
+        // Legacy settings.json from <= 0.2.0 only had `theme`.
+        fs::write(dir.join("settings.json"), r#"{"theme":"dracula"}"#).unwrap();
+        let loaded = store.settings();
+        assert_eq!(loaded.theme, "dracula");
+        assert_eq!(loaded.font_family, "jetbrains");
+        assert_eq!(loaded.font_size, 14);
+        assert!(loaded.command_guard);
+
+        let mut edited = loaded;
+        edited.font_size = 99; // clamped to 26
+        edited.ui_scale = 50; // clamped to 85
+        edited.high_contrast = true;
+        let saved = store.save_settings(edited).unwrap();
+        assert_eq!(saved.font_size, 26);
+        assert_eq!(saved.ui_scale, 85);
+        assert!(saved.high_contrast);
+
+        // Changing theme keeps accessibility & font settings intact.
+        let rethemed = store.set_theme("nord").unwrap();
+        assert_eq!(rethemed.theme, "nord");
+        assert_eq!(rethemed.font_size, 26);
+        assert!(rethemed.high_contrast);
+
+        // Unsupported key extension (.pub / .txt) is rejected on add_key_from_path.
+        let bad_pub = dir.join("id_ed25519.pub");
+        fs::write(&bad_pub, "ssh-ed25519 AAAAC3...").unwrap();
+        assert!(store.add_key_from_path("pub", &bad_pub.display().to_string(), None).is_err());
+
+        // Option-injection hostnames/usernames starting with '-' are rejected.
+        let mut bad_host = host("inj");
+        bad_host.host = "-oProxyCommand=evil".into();
+        assert!(store.save_host(bad_host).is_err());
 
         fs::remove_dir_all(dir).ok();
     }

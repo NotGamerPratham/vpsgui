@@ -5,7 +5,17 @@
  */
 import type { Api } from './api';
 import { joinRemotePath } from './logic';
-import type { Host, KeyEntry, RemoteEntry, Snippet, TransferProgress } from './types';
+import {
+  DEFAULT_SETTINGS,
+  type Host,
+  type KeyEntry,
+  type KnownHostEntry,
+  type RemoteEntry,
+  type Settings,
+  type Snippet,
+  type TransferProgress,
+  type TunnelInfo,
+} from './types';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const now = () => Math.floor(Date.now() / 1000);
@@ -13,8 +23,11 @@ const now = () => Math.floor(Date.now() / 1000);
 let hosts: Host[] = [];
 let keys: KeyEntry[] = [];
 let snippets: Snippet[] = [];
-let theme = 'obsidian';
+let knownHosts: KnownHostEntry[] = [];
+let tunnels: TunnelInfo[] = [];
+let currentSettings: Settings = { ...DEFAULT_SETTINGS };
 
+let progressLog: (p: { trace: string; line: string }) => void = () => {};
 const sessions = new Map<string, { push: (b: Uint8Array) => void; line: string }>();
 const enc = new TextEncoder();
 const PROMPT = '\x1b[1;32mroot@web-1\x1b[0m:\x1b[1;34m~\x1b[0m# ';
@@ -41,10 +54,18 @@ export const mockApi: Api = {
     return saved;
   },
   openLink: async (url) => void window.open(url, '_blank', 'noopener'),
+  keepAwake: async () => {},
+  quitApp: async () => window.close(),
+  onConnectProgress: async (cb) => ((progressLog = cb), () => {}),
+  onCloseRequested: async () => () => {},
   deleteHost: async (id) => void (hosts = hosts.filter((h) => h.id !== id)),
-  forgetHostKey: async () => {},
+  forgetHostKey: async (host, port) => {
+    knownHosts = knownHosts.filter((k) => !(k.host === host && k.port === port));
+  },
+  knownHosts: async () => structuredClone(knownHosts),
 
   keys: async () => structuredClone(keys),
+  pickKeyFile: async () => Promise.reject(new Error('MOBILE_PICKER')),
   async addKeyPath(name, path) {
     const entry: KeyEntry = {
       id: uid(),
@@ -102,15 +123,31 @@ export const mockApi: Api = {
     return saved;
   },
   deleteSnippet: async (id) => void (snippets = snippets.filter((s) => s.id !== id)),
-  settings: async () => ({ theme }),
-  setTheme: async (t) => ((theme = t), { theme }),
+  settings: async () => structuredClone(currentSettings),
+  saveSettings: async (next) => {
+    currentSettings = { ...currentSettings, ...next };
+    return structuredClone(currentSettings);
+  },
+  setTheme: async (t) => {
+    currentSettings = { ...currentSettings, theme: t };
+    return structuredClone(currentSettings);
+  },
 
   async connect(args, onBytes) {
-    await new Promise((r) => setTimeout(r, 400));
+    const step = (line: string) => args.traceId && progressLog({ trace: args.traceId, line });
+    for (const line of ['    0 ms  Resolving (dev preview)', '   12 ms  Connecting', '   40 ms  TCP connected', '  180 ms  Signed in', '  200 ms  Shell ready']) {
+      step(line);
+      await new Promise((r) => setTimeout(r, 80));
+    }
     const id = uid();
     sessions.set(id, { push: onBytes, line: '' });
     const h = hosts.find((x) => x.id === args.hostId);
-    if (h) h.lastConnected = now();
+    if (h) {
+      h.lastConnected = now();
+      if (!knownHosts.some((k) => k.host === h.host && k.port === h.port)) {
+        knownHosts.push({ host: h.host, port: h.port, keyType: 'ssh-ed25519', fingerprint: `SHA256:dev-${h.host}` });
+      }
+    }
     setTimeout(() => onBytes(enc.encode(`Welcome to Ubuntu 24.04.1 LTS\r\n\r\n${PROMPT}`)), 60);
     return id;
   },
@@ -137,6 +174,74 @@ export const mockApi: Api = {
     closedCb({ id, reason: null });
   },
   hostKeyDecision: async () => {},
+  async securityInfo(id) {
+    return {
+      sessionId: id,
+      hostId: hosts[0]?.id ?? 'dev',
+      host: hosts[0]?.host ?? '203.0.113.7',
+      port: hosts[0]?.port ?? 22,
+      username: hosts[0]?.username ?? 'root',
+      authMethod: hosts[0]?.auth === 'key' ? 'publickey' : 'password',
+      serverKeyType: 'ssh-ed25519',
+      serverFingerprint: 'SHA256:devMockFingerprintVerified',
+      connectedAt: now(),
+      keepaliveSecs: 30,
+      strictHostKey: true,
+      sharedChannels: 1,
+    };
+  },
+  async vpsLiveStatus(hostId) {
+    return {
+      hostId,
+      hostname: 'dev-vps-01',
+      kernel: 'Linux 6.8.0-generic',
+      uptimeSecs: 174200,
+      cpuCores: 4,
+      cpuPercent: 18.4,
+      load1: 0.42,
+      load5: 0.35,
+      load15: 0.28,
+      memTotalBytes: 4 * 1024 * 1024 * 1024,
+      memUsedBytes: 1.6 * 1024 * 1024 * 1024,
+      memPercent: 40.0,
+      swapTotalBytes: 1024 * 1024 * 1024,
+      swapUsedBytes: 0,
+      diskTotalBytes: 80 * 1024 * 1024 * 1024,
+      diskUsedBytes: 28 * 1024 * 1024 * 1024,
+      diskPercent: 35.0,
+      netRxBytesPerSec: 24576,
+      netTxBytesPerSec: 8192,
+      activeConnections: 14,
+      users: [
+        { username: 'root', tty: 'pts/0', from: '203.0.113.10', loginTime: '09:14', idle: '0.00s', command: '-bash' },
+        { username: 'deploy', tty: 'pts/1', from: '198.51.100.44', loginTime: '09:42', idle: '1:12m', command: 'docker compose logs -f' },
+      ],
+      topProcesses: [
+        { pid: 912, user: 'root', cpuPercent: 8.2, memPercent: 4.1, command: 'dockerd' },
+        { pid: 1440, user: 'postgres', cpuPercent: 5.4, memPercent: 11.2, command: 'postgres' },
+      ],
+      sampledAtMs: Date.now(),
+    };
+  },
+  async tunnelOpen(hostId, localPort, remoteHost, remotePort) {
+    const h = hosts.find((x) => x.id === hostId);
+    const info: TunnelInfo = {
+      id: uid(),
+      hostId,
+      hostName: h?.name ?? 'VPS',
+      localPort: localPort || 15432,
+      remoteHost,
+      remotePort,
+      activeConnections: 0,
+      totalBytes: 0,
+    };
+    tunnels = [info, ...tunnels];
+    return info;
+  },
+  tunnelList: async () => structuredClone(tunnels),
+  tunnelClose: async (id) => {
+    tunnels = tunnels.filter((t) => t.id !== id);
+  },
 
   async sftpOpen(args) {
     await new Promise((r) => setTimeout(r, 250));
