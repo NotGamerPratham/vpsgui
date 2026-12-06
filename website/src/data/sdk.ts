@@ -3,8 +3,9 @@ import type { CodeSample } from '@/types';
 import { site } from './site';
 
 /**
- * Both samples are copied from the SDK READMEs and compile against the
- * published packages. The token is read from the environment in each one on
+ * The samples are copied from the SDK READMEs. Node and Python compile against the
+ * published packages; Go and Rust against sdk/go and sdk/rust in this repository,
+ * which are not on a registry yet (CI runs both against a real agent). The token is read from the environment in each one on
  * purpose: it is root-equivalent, and a landing page is the last place a
  * hardcoded-credential example should be normalised.
  */
@@ -47,6 +48,50 @@ with VpsguiClient(
 
     for c in client.docker.list_containers():
         print(c["name"], c["state"], c["image"])`,
+  },
+  {
+    id: 'go',
+    label: 'Go',
+    install: 'go get github.com/NotGamerPratham/vpsgui/sdk/go',
+    language: 'go',
+    registryUrl: `${site.repo}/tree/main/sdk/go`,
+    code: `c, err := vpsgui.New("https://vps.example.com/api/v1", os.Getenv("VPSGUI_AGENT_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+ctx := context.Background()
+
+t, err := c.System.Telemetry(ctx)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Printf("CPU %.0f%% / %d cores\\n", t.CPUPercent, t.CPUCores)
+
+containers, err := c.Docker.Containers(ctx)
+if err != nil {
+	log.Fatal(err)
+}
+for _, ct := range containers {
+	fmt.Println(ct.Name, ct.State, ct.Image)
+}`,
+  },
+  {
+    id: 'rust',
+    label: 'Rust',
+    install: 'cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui',
+    language: 'rust',
+    registryUrl: `${site.repo}/tree/main/sdk/rust`,
+    code: `let c = vpsgui::Client::new(
+    "https://vps.example.com/api/v1",
+    std::env::var("VPSGUI_AGENT_TOKEN").ok(),
+)?;
+
+let t = c.telemetry()?;
+println!("CPU {:.0}% / {} cores", t.cpu_percent, t.cpu_cores);
+
+for ct in c.containers()? {
+    println!("{} {} {}", ct.name, ct.state, ct.image);
+}`,
   },
   {
     id: 'curl',

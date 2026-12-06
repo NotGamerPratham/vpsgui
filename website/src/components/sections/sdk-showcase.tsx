@@ -17,7 +17,7 @@ export function SdkShowcase() {
             write.
           </>
         }
-        lede="There is no private channel between the UI and the agent - the browser calls the same 46 endpoints you can. SDKs are published for Node and Python, and curl is a perfectly good third option."
+        lede="There is no private channel between the UI and the agent - the browser calls the same 46 endpoints you can. SDKs are published for Node and Python, Go and Rust clients live in the repository, and curl works too."
       />
 
       <Reveal className="mt-12">
@@ -41,7 +41,7 @@ export function SdkShowcase() {
                     rel="noreferrer noopener"
                     className="rounded-md px-2 py-1 text-xs text-subtle underline underline-offset-4 transition-colors hover:text-foreground"
                   >
-                    {sample.id === 'curl' ? 'API docs' : 'registry'}
+                    {sample.id === 'curl' ? 'API docs' : sample.id === 'go' || sample.id === 'rust' ? 'source' : 'registry'}
                   </a>
                 </div>
               </TabsContent>

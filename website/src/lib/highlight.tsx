@@ -4,7 +4,7 @@ import { Fragment, type ReactNode } from 'react';
  * A small syntax highlighter for the dark code surfaces.
  *
  * The alternative was shipping Shiki or Prism - hundreds of kilobytes of
- * grammar to colour a handful of short snippets. This tokenises the four
+ * grammar to colour a handful of short snippets. This tokenises the
  * languages that actually appear on the site and nothing else.
  *
  * Output is React elements, never dangerouslySetInnerHTML, so a snippet can
@@ -32,7 +32,9 @@ export interface Token {
   kind: TokenKind;
 }
 
-export type Lang = 'shell' | 'json' | 'typescript' | 'python' | 'table';
+export type Lang = 'shell' | 'json' | 'typescript' | 'python' | 'go' | 'rust' | 'table';
+
+type CodeLang = 'typescript' | 'python' | 'go' | 'rust';
 
 /**
  * Colour per token kind.
@@ -69,6 +71,14 @@ const KEYWORDS: Record<string, string[]> = {
     'import', 'from', 'as', 'with', 'def', 'class', 'return', 'for', 'in', 'if', 'elif', 'else',
     'try', 'except', 'finally', 'raise', 'print', 'True', 'False', 'None', 'and', 'or', 'not',
     'pass', 'yield', 'lambda',
+  ],
+  go: [
+    'package', 'import', 'func', 'return', 'if', 'else', 'for', 'range', 'var', 'const', 'type',
+    'struct', 'interface', 'map', 'go', 'defer', 'nil', 'true', 'false', 'switch', 'case',
+  ],
+  rust: [
+    'fn', 'let', 'mut', 'use', 'pub', 'struct', 'enum', 'impl', 'for', 'in', 'if', 'else', 'match',
+    'return', 'Ok', 'Err', 'Some', 'None', 'true', 'false', 'self', 'Self', 'mod', 'as', 'move',
   ],
 };
 
@@ -214,10 +224,14 @@ function tokenizeTable(src: string): Token[] {
 }
 
 /** TypeScript and Python share enough structure for one pass with two keyword sets. */
-function tokenizeCode(src: string, lang: 'typescript' | 'python'): Token[] {
+function tokenizeCode(src: string, lang: CodeLang): Token[] {
   const keywords = new Set(KEYWORDS[lang]);
+  // Go and Rust: only // starts a comment (# opens a Rust attribute), and ' is a rune or a
+  // lifetime rather than a string.
   const re =
-    /(#[^\n]*|\/\/[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)|(\s+)/g;
+    lang === 'go' || lang === 'rust'
+      ? /(\/\/[^\n]*)|(`[^`]*`|"(?:\\.|[^"\\])*")|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w]*)|(\s+)/g
+      : /(#[^\n]*|\/\/[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)|(\s+)/g;
 
   const out: Token[] = [];
   let last = 0;
@@ -262,6 +276,10 @@ const ALIASES: Record<string, Lang> = {
   javascript: 'typescript',
   py: 'python',
   python: 'python',
+  go: 'go',
+  golang: 'go',
+  rs: 'rust',
+  rust: 'rust',
   table: 'table',
   text: 'table',
 };
@@ -275,6 +293,8 @@ export function tokenize(source: string, language: string): Token[] {
       return tokenizeTable(source);
     case 'typescript':
     case 'python':
+    case 'go':
+    case 'rust':
       return tokenizeCode(source, lang);
     default:
       return tokenizeShell(source);
