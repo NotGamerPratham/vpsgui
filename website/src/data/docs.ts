@@ -427,7 +427,17 @@ vpsgui health`,
     blocks: [
       {
         kind: 'p',
-        text: 'The console is an ordinary client of the same API. Both SDKs cover every endpoint and read the token from the environment.',
+        text: 'The console is an ordinary client of the same API. There are four SDKs, all named `vpsgui`. The Node and Python SDKs cover every endpoint. The Go and Rust SDKs have typed calls for the common ones (telemetry, processes, Docker, files, exec, accounts) and a raw-JSON call for the rest. Every one reads the token from the environment.',
+      },
+      {
+        kind: 'table',
+        head: ['Language', 'Install', 'Registry'],
+        rows: [
+          ['Node.js / TypeScript', '`npm install vpsgui`', '[npm](https://www.npmjs.com/package/vpsgui), with the `vpsgui` command'],
+          ['Python', '`pip install vpsgui`', '[PyPI](https://pypi.org/project/vpsgui/), with the `vpsgui` command'],
+          ['Go', '`go get github.com/NotGamerPratham/vpsgui/sdk/go@latest`', '[pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go)'],
+          ['Rust', '`cargo add vpsgui`', '[crates.io](https://crates.io/crates/vpsgui), docs on [docs.rs](https://docs.rs/vpsgui)'],
+        ],
       },
       {
         kind: 'code',
@@ -456,6 +466,36 @@ with VpsguiClient(
 ) as client:
     for c in client.docker.list_containers():
         print(c["name"], c["state"])`,
+      },
+      {
+        kind: 'code',
+        language: 'go',
+        filename: 'go',
+        code: `c, err := vpsgui.New("https://vps.example.com/api/v1", os.Getenv("VPSGUI_AGENT_TOKEN"))
+if err != nil {
+	log.Fatal(err)
+}
+t, err := c.System.Telemetry(context.Background())
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(t.CPUPercent, t.CPUCores)`,
+      },
+      {
+        kind: 'code',
+        language: 'rust',
+        filename: 'rust',
+        code: `let c = vpsgui::Client::new(
+    "https://vps.example.com/api/v1",
+    std::env::var("VPSGUI_AGENT_TOKEN").ok(),
+)?;
+for ct in c.containers()? {
+    println!("{} {}", ct.name, ct.state);
+}`,
+      },
+      {
+        kind: 'p',
+        text: 'Errors carry the agent\'s message, the HTTP status (0 for a network failure or timeout) and the endpoint; 401, 403 and 429 mean the token is missing, wrong, lacks permission or is locked out. The Go and Rust SDKs also read `VPSGUI_API_URL` (Go: `vpsgui.FromEnv()`, Rust: `Client::from_env()`). CI runs both against a real agent on every push.',
       },
       {
         kind: 'note',

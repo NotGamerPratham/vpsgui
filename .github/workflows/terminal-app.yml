@@ -125,11 +125,16 @@ jobs:
 
   android:
     name: Android (debug APK)
-    # Also runnable by hand (workflow_dispatch), so an APK does not need a new tag.
-    if: startsWith(github.ref, 'refs/tags/terminal-v') || github.event_name == 'workflow_dispatch'
-    needs: test
+    # Also runnable by hand (workflow_dispatch), so an APK does not need a new tag. On a tag it waits
+    # for the desktop jobs, which create the draft release, then attaches the APK to it.
+    if: >-
+      always() && needs.test.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/terminal-v') || github.event_name == 'workflow_dispatch')
+    needs: [test, desktop]
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: apps/terminal
@@ -165,8 +170,26 @@ jobs:
           bun run tauri android init
           bun run tauri android build --apk --debug
 
+      # One universal APK (arm64, armv7, x86 and x86_64), so it installs on every phone and tablet.
+      # Debug-signed: a release build needs the publisher's keystore, which is not in the repository.
+      - name: Name the APK
+        id: apk
+        run: |
+          src="$(ls src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk | head -n1)"
+          [ -n "$src" ] || { echo "No universal APK was built" >&2; exit 1; }
+          ver="$(node -p "require('./package.json').version")"
+          out="VPSGUI.Terminal_${ver}_android-universal.apk"
+          cp "$src" "$out"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: vpsgui-terminal-android-debug
-          path: apps/terminal/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: vpsgui-terminal-android
+          path: apps/terminal/${{ steps.apk.outputs.file }}
           if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/terminal-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" "${{ steps.apk.outputs.file }}" --clobber --repo "$GITHUB_REPOSITORY"
