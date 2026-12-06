@@ -483,6 +483,9 @@ with VpsguiClient(
           'The first time you connect to a server you see its SHA-256 fingerprint and must trust it. A server whose key changes is refused, with the old and new fingerprints shown.',
           'No password is ever stored. Passwords and key passphrases are asked for when you connect; a private key is remembered by its path, never copied.',
           'Output is flow-controlled, scrollback is bounded (smaller on low-memory devices), and animation is limited to transform and opacity, off for reduced motion.',
+          'Each connection writes its steps into the tab as they happen (lookup, each address tried, handshake, server key, sign-in, shell), and a failure says what to check, with Retry and Copy details.',
+          'Per host: a jump host (ssh -J, up to three hops; the jump host signs in with its saved key), a SOCKS5 or HTTP CONNECT proxy without a password, an OpenSSH certificate, agent forwarding (off unless turned on), a startup snippet, environment variables and a UTF-8 locale. Not supported: FIDO2 keys, passkeys, Mosh.',
+          'Also: SFTP, a Keychain for SSH keys, scheduled commands that keep the computer awake while they wait, a one-click VPSGUI install on the connected host, and keyboard shortcuts (Ctrl+/ lists them).',
         ],
       },
       {
@@ -490,8 +493,8 @@ with VpsguiClient(
         head: ['Platform', 'How', 'State'],
         rows: [
           ['Windows', '`bun run tauri build`', 'Built and run on Windows 11.'],
-          ['macOS, Linux', 'CI on a `terminal-v*` tag', 'Configured; the workflow has not run yet.'],
-          ['Android', '`bun run tauri android build`', 'Configured; not yet built or run on a device.'],
+          ['macOS, Linux', 'CI on a `terminal-v*` tag', 'Installers built by CI for every release; unsigned.'],
+          ['Android', 'CI debug APK, or `bun run tauri android build`', 'Debug build only; not yet run on a device by the maintainer.'],
           ['iOS', '`bun run tauri ios build` on a Mac', 'Not built. Needs an Apple Developer account.'],
         ],
       },
