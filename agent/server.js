@@ -1068,7 +1068,7 @@ const SENSITIVE_PATTERNS = [
 
 // Never served, even with AGENT_ALLOW_SENSITIVE_FILES=1: whoever reads the agent token owns the host,
 // and a developer session must not be able to turn a file read into a root-equivalent bearer token.
-// That is the token file wherever AGENT_TOKEN_FILE puts it, and a process's environment and
+// That is the token file wherever AGENT_TOKEN_FILE puts it, agent.env, and a process's environment and
 // command line under /proc, which carry an AGENT_TOKEN passed in the environment.
 const PROC_SECRET = /^\/proc\/[^/]+\/(environ|cmdline|mem|maps|fd|task)(\/|$)/;
 
@@ -1076,6 +1076,7 @@ function isAlwaysBlocked(resolved)
 {
   const fold = (value) => (os.platform() === 'win32' ? value.toLowerCase() : value);
   if (fold(path.resolve(resolved)) === fold(path.resolve(TOKEN_FILE))) return true;
+  if (/(^|[\\/])agent\.env$/i.test(resolved)) return true; // where the packaged install keeps AGENT_TOKEN
   return PROC_SECRET.test(resolved.split(path.sep).join('/'));
 }
 

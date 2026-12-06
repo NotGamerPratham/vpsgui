@@ -139,6 +139,18 @@ describe('the file reader and the agent token', () => {
     }
   });
 
+  it('never serves an agent.env, even with the sensitive-file override on', async () => {
+    const agent = await start({ port: 46591, env: { AGENT_ALLOW_SENSITIVE_FILES: '1' } });
+    const envFile = path.join(agent.root, 'agent.env');
+    await fs.writeFile(envFile, 'AGENT_TOKEN=secret-value
+', 'utf-8');
+    const res = await fetch(`${agent.base}/api/v1/files/read?path=${encodeURIComponent(envFile)}`, {
+      headers: { Authorization: `Bearer ${agent.token}` },
+    });
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('secret-value');
+  });
+
   it('refuses a process environment under /proc by path', () => {
     expect(SERVER_SOURCE).toContain('const PROC_SECRET = ');
     expect(SERVER_SOURCE).toContain('(environ|cmdline');
