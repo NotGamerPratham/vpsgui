@@ -142,8 +142,7 @@ describe('the file reader and the agent token', () => {
   it('never serves an agent.env, even with the sensitive-file override on', async () => {
     const agent = await start({ port: 46591, env: { AGENT_ALLOW_SENSITIVE_FILES: '1' } });
     const envFile = path.join(agent.root, 'agent.env');
-    await fs.writeFile(envFile, 'AGENT_TOKEN=secret-value
-', 'utf-8');
+    await fs.writeFile(envFile, 'AGENT_TOKEN=secret-value', 'utf-8');
     const res = await fetch(`${agent.base}/api/v1/files/read?path=${encodeURIComponent(envFile)}`, {
       headers: { Authorization: `Bearer ${agent.token}` },
     });
