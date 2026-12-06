@@ -34,7 +34,7 @@ export interface PlatformInfo {
 }
 
 /** The terminal release the direct links point at. Bump it, and the tag, together. */
-export const TERMINAL_VERSION = '0.1.0';
+export const TERMINAL_VERSION = '0.1.1';
 const file = (name: string) => `${site.repo}/releases/download/terminal-v${TERMINAL_VERSION}/${name}`;
 
 export const releasesUrl = `${site.repo}/releases`;
