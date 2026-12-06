@@ -639,3 +639,14 @@ table.keys { width: 100%; border-collapse: collapse; margin: 6px 0 4px; }
 table.keys td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 table.keys td:first-child { width: 46%; white-space: nowrap; }
 kbd { font-family: var(--mono); font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+
+/* ---- host form: more options ----------------------------------------------------------------- */
+details.more { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; list-style-position: inside; }
+details.more[open] > summary { color: var(--fg); }
+label.check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; }
+label.check input { margin-top: 3px; flex: none; }
+label.check > span { display: flex; flex-direction: column; gap: 2px; }
+label.check .hint { color: var(--muted); font-size: 12px; }
+textarea.mono { font-family: var(--mono); font-size: 12.5px; }
+.form .row[hidden], .field[hidden] { display: none; }

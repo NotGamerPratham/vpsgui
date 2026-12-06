@@ -9,6 +9,27 @@ export interface Host {
   auth: AuthKind;
   keyPath?: string | null;
   lastConnected?: number | null;
+  /** OpenSSH user certificate (`*-cert.pub`) signed for the key. */
+  certPath?: string | null;
+  agentForwarding?: boolean;
+  startupSnippetId?: string | null;
+  /** Reach this host through another saved host (ssh -J). */
+  jumpHostId?: string | null;
+  proxy?: HostProxy | null;
+  env?: EnvVar[];
+  /** Ask for a UTF-8 locale (LANG / LC_CTYPE=C.UTF-8). */
+  utf8?: boolean;
+}
+
+export interface HostProxy {
+  kind: 'socks5' | 'http';
+  host: string;
+  port: number;
+}
+
+export interface EnvVar {
+  name: string;
+  value: string;
 }
 
 export type KeyAlgorithm = 'ed25519' | 'ecdsa-p256' | 'ecdsa-p384' | 'rsa';

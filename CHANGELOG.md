@@ -23,6 +23,11 @@ Components carry their own version numbers today:
 
 ### Added
 
+- **VPSGUI Terminal 0.3.0, host options**: jump hosts (ssh -J; the jump host signs in with its
+  saved key; chains of up to three, no loops), a SOCKS5 or HTTP CONNECT proxy for the first hop
+  (without a password), OpenSSH user certificates, agent forwarding (refused unless turned on for
+  that host), a startup snippet, environment variables, and a UTF-8 locale. Each is tested end to end
+  against an in-process SSH server and proxy. Not supported: FIDO2/security keys, passkeys, Mosh.
 - **Go and Rust SDKs** (`sdk/go`, `sdk/rust`): typed clients for telemetry, processes, Docker,
   files, exec and accounts, with a raw-JSON call for everything else. CI runs both against a real
   agent. Neither is on a registry yet.

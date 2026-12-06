@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  envToText,
+  jumpCandidates,
+  parseEnvText,
   afterRun,
   explainConnectError,
   matchShortcut,
@@ -420,3 +423,37 @@ describe('connecting and installing', () => {
     expect(VPSGUI_INSTALL_COMMAND).not.toMatch(/[\r\n]/);
   });
 });
+
+describe('host options', () => {
+  it('reads NAME=value lines, skipping blanks and comments, keeping = in values', () => {
+    const r = parseEnvText('TZ=UTC\n\n# note\n  EDITOR = vim \r\nURL=a=b');
+    expect(r.error).toBeNull();
+    expect(r.vars).toEqual([
+      { name: 'TZ', value: 'UTC' },
+      { name: 'EDITOR', value: 'vim' },
+      { name: 'URL', value: 'a=b' },
+    ]);
+    expect(envToText(r.vars)).toBe('TZ=UTC\nEDITOR=vim\nURL=a=b');
+  });
+
+  it('says which line is wrong', () => {
+    expect(parseEnvText('TZ=UTC\nnovalue').error).toMatch(/Line 2/);
+    expect(parseEnvText('1A=x').error).toMatch(/not a valid name/);
+    expect(parseEnvText('A-B=x').error).toMatch(/not a valid name/);
+    expect(parseEnvText('A=1\nA=2').error).toMatch(/set twice/);
+    expect(parseEnvText(Array.from({ length: 33 }, (_, i) => `V${i}=1`).join('\n')).error).toMatch(/32/);
+  });
+
+  it('never offers a jump host that would make a loop', () => {
+    const hosts = [
+      { id: 'a', jumpHostId: null },
+      { id: 'b', jumpHostId: 'a' },
+      { id: 'c', jumpHostId: 'b' },
+      { id: 'd', jumpHostId: null },
+    ];
+    expect(jumpCandidates(hosts, 'a').map((h) => h.id)).toEqual(['d']);
+    expect(jumpCandidates(hosts, 'c').map((h) => h.id)).toEqual(['a', 'b', 'd']);
+    expect(jumpCandidates(hosts, undefined)).toHaveLength(4);
+  });
+});
+

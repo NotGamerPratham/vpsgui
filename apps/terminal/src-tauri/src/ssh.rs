@@ -265,6 +265,8 @@ pub(crate) struct Client {
     host: String,
     port: u16,
     trace: Arc<Trace>,
+    /// The person turned agent forwarding on for this host. Off, the server's request is refused.
+    agent_fwd: bool,
 }
 
 impl client::Handler for Client {
@@ -309,6 +311,28 @@ impl client::Handler for Client {
             }
         }
     }
+
+    async fn server_channel_open_agent_forward(&mut self, channel: russh::Channel<client::Msg>, _session: &mut client::Session) -> Result<(), Self::Error> {
+        if !self.agent_fwd {
+            // Only a server we asked can use the agent; anything else is refused outright.
+            let _ = channel.close().await;
+            return Ok(());
+        }
+        let trace = self.trace.clone();
+        tokio::spawn(async move {
+            match local_agent().await {
+                Ok(mut agent) => {
+                    let mut remote = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut remote, &mut agent).await;
+                }
+                Err(e) => {
+                    trace.step(format!("The server asked for your SSH agent, but {e}"));
+                    let _ = channel.close().await;
+                }
+            }
+        });
+        Ok(())
+    }
 }
 
 fn now_secs() -> u64 {
@@ -342,6 +366,49 @@ fn load_key(
     })
 }
 
+/// Anything an SSH session can run over: a TCP socket, a proxy tunnel, or a channel through a jump host.
+pub(crate) trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> Io for T {}
+
+/// A stream that keeps something else alive while it is in use: the jump host's connection, which a
+/// tunnelled session needs for as long as it runs.
+struct Holding<S> {
+    inner: S,
+    _hold: Arc<Handle<Client>>,
+}
+
+impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Holding<S> {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl<S: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Holding<S> {
+    fn poll_write(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+/// What one connection attempt shares across its hops.
+struct Ctx {
+    ui: Arc<dyn Ui>,
+    store: Arc<Store>,
+    sessions: Arc<Sessions>,
+    trace: Arc<Trace>,
+}
+
+/// How a hop signs in.
+enum SignIn {
+    Key(keys::PrivateKey, Option<keys::Certificate>),
+    Password(String),
+}
+
 /// Establish an authenticated SSH transport handle (shared by terminal sessions and standalone SFTP).
 pub(crate) async fn connect_handle(
     ui: Arc<dyn Ui>,
@@ -351,26 +418,89 @@ pub(crate) async fn connect_handle(
     creds: AuthCreds<'_>,
 ) -> Result<Arc<Handle<Client>>, ConnectError> {
     // Load the key before touching the network, so a missing passphrase is asked for at once.
-    let key = if host.auth == AuthKind::Key {
-        Some(load_key(host, creds.key_pem, creds.passphrase.filter(|p| !p.is_empty()))?)
+    let sign_in = if host.auth == AuthKind::Key {
+        let key = load_key(host, creds.key_pem, creds.passphrase.filter(|p| !p.is_empty()))?;
+        SignIn::Key(key, load_cert(host)?)
     } else {
-        None
-    };
-    let password = if host.auth == AuthKind::Password {
-        Some(
+        SignIn::Password(
             creds
                 .password
                 .filter(|p| !p.is_empty())
                 .map(String::from)
                 .ok_or_else(|| ConnectError::new("auth", "Enter the password."))?,
         )
-    } else {
-        None
     };
 
-    let trace = Arc::new(Trace::new(ui.clone(), creds.trace));
-    let stream = tcp_connect(&trace, &host.host, host.port).await?;
+    let ctx = Ctx { ui: ui.clone(), store: store.clone(), sessions, trace: Arc::new(Trace::new(ui, creds.trace)) };
+    let io = transport(&ctx, host, 0).await?;
+    let handle = handshake_and_sign_in(&ctx, host, io, sign_in, host.agent_forwarding).await?;
+    let _ = store.mark_connected(&host.id, now_secs());
+    Ok(Arc::new(handle))
+}
 
+/// An OpenSSH certificate for the host's key, when one is set.
+fn load_cert(host: &Host) -> Result<Option<keys::Certificate>, ConnectError> {
+    let Some(path) = host.cert_path.as_deref() else { return Ok(None) };
+    keys::load_openssh_certificate(expand_home(path))
+        .map(Some)
+        .map_err(|e| ConnectError::new("key_missing", format!("Could not read the certificate {path}: {e}")))
+}
+
+/// The byte stream to `host`: direct, through its proxy, or through its jump host (which may itself
+/// use a proxy or another jump).
+fn transport<'a>(
+    ctx: &'a Ctx,
+    host: &'a Host,
+    depth: usize,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Box<dyn Io>, ConnectError>> + Send + 'a>> {
+    Box::pin(async move {
+        if let Some(jump_id) = host.jump_host_id.as_deref() {
+            if depth >= crate::store::MAX_JUMPS {
+                return Err(ConnectError::new("other", "Too many jump hosts in this chain."));
+            }
+            let jump = ctx
+                .store
+                .host(jump_id)
+                .ok_or_else(|| ConnectError::new("other", format!("The jump host for {} no longer exists. Edit the host.", host.name)))?;
+            ctx.trace.step(format!("Going through jump host {} ({}@{}:{})", jump.name, jump.username, jump.host, jump.port));
+            let jump_sign_in = jump_credentials(&jump)?;
+            let io = transport(ctx, &jump, depth + 1).await?;
+            let jump_handle = handshake_and_sign_in(ctx, &jump, io, jump_sign_in, false).await?;
+            ctx.trace.step(format!("Opening a tunnel from {} to {}:{}", jump.name, host.host, host.port));
+            let channel = jump_handle
+                .channel_open_direct_tcpip(host.host.clone(), host.port as u32, "127.0.0.1", 0)
+                .await
+                .map_err(|e| ConnectError::new("network", format!("{} could not reach {}:{} ({e}). Check that it can, and that AllowTcpForwarding is on there.", jump.name, host.host, host.port)))?;
+            ctx.trace.step("Tunnel open");
+            return Ok(Box::new(Holding { inner: channel.into_stream(), _hold: Arc::new(jump_handle) }) as Box<dyn Io>);
+        }
+        if let Some(proxy) = &host.proxy {
+            return Ok(Box::new(proxy_connect(&ctx.trace, proxy, &host.host, host.port).await?) as Box<dyn Io>);
+        }
+        Ok(Box::new(tcp_connect(&ctx.trace, &host.host, host.port).await?) as Box<dyn Io>)
+    })
+}
+
+/// A jump host signs in with its own saved key: there is nobody to type a second password to.
+fn jump_credentials(jump: &Host) -> Result<SignIn, ConnectError> {
+    if jump.auth != AuthKind::Key || jump.key_path.is_none() {
+        return Err(ConnectError::new(
+            "other",
+            format!("The jump host {} signs in with a password. A jump host needs a saved key: edit it and pick one from the Keychain.", jump.name),
+        ));
+    }
+    let key = load_key(jump, None, None).map_err(|e| {
+        if e.code == "passphrase" {
+            ConnectError::new("other", format!("The key for jump host {} has a passphrase. A jump host needs a key without one.", jump.name))
+        } else {
+            e
+        }
+    })?;
+    Ok(SignIn::Key(key, load_cert(jump)?))
+}
+
+/// The SSH handshake over `io`, the server-key check, and the sign-in.
+async fn handshake_and_sign_in(ctx: &Ctx, host: &Host, io: Box<dyn Io>, sign_in: SignIn, agent_fwd: bool) -> Result<Handle<Client>, ConnectError> {
     let config = Arc::new(client::Config {
         // Phones sleep and NATs forget idle connections; a ping every 30s keeps a quiet session alive
         // and notices a dead one within about two minutes instead of never.
@@ -379,63 +509,174 @@ pub(crate) async fn connect_handle(
         ..Default::default()
     });
     let handler = Client {
-        ui: ui.clone(),
-        store: store.clone(),
-        sessions: sessions.clone(),
+        ui: ctx.ui.clone(),
+        store: ctx.store.clone(),
+        sessions: ctx.sessions.clone(),
         host: host.host.clone(),
         port: host.port,
-        trace: trace.clone(),
+        trace: ctx.trace.clone(),
+        agent_fwd,
     };
-    trace.step("Starting the SSH handshake");
+    ctx.trace.step("Starting the SSH handshake");
 
     // The key question can take the person a while, so the overall guard is longer than the prompt.
-    let mut handle: Handle<Client> = tokio::time::timeout(
-        HOST_KEY_PROMPT_TIMEOUT + Duration::from_secs(30),
-        client::connect_stream(config, stream, handler),
-    )
-    .await
-    .map_err(|_| ConnectError::new("network", "The server did not finish the handshake in time."))?
-    .map_err(into_connect_error)?;
-    trace.step("Encrypted channel established");
+    let mut handle: Handle<Client> = tokio::time::timeout(HOST_KEY_PROMPT_TIMEOUT + Duration::from_secs(30), client::connect_stream(config, io, handler))
+        .await
+        .map_err(|_| ConnectError::new("network", "The server did not finish the handshake in time."))?
+        .map_err(into_connect_error)?;
+    ctx.trace.step("Encrypted channel established");
 
-    trace.step(format!(
-        "Signing in as {} with {}",
-        host.username,
-        if key.is_some() { "a private key" } else { "a password" }
-    ));
-    let signed_in = if let Some(key) = key {
-        let hash = handle
-            .best_supported_rsa_hash()
-            .await
-            .map_err(|e| into_connect_error(e.into()))?
-            .flatten();
-        handle
-            .authenticate_publickey(host.username.clone(), PrivateKeyWithHashAlg::new(Arc::new(key), hash))
-            .await
-    } else {
-        handle
-            .authenticate_password(host.username.clone(), password.unwrap_or_default())
-            .await
+    let how = match &sign_in {
+        SignIn::Key(_, Some(_)) => "a key and its certificate",
+        SignIn::Key(_, None) => "a private key",
+        SignIn::Password(_) => "a password",
+    };
+    ctx.trace.step(format!("Signing in as {} with {how}", host.username));
+    let signed_in = match sign_in {
+        SignIn::Key(key, Some(cert)) => handle.authenticate_openssh_cert(host.username.clone(), Arc::new(key), cert).await,
+        SignIn::Key(key, None) => {
+            let hash = handle.best_supported_rsa_hash().await.map_err(|e| into_connect_error(e.into()))?.flatten();
+            handle.authenticate_publickey(host.username.clone(), PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await
+        }
+        SignIn::Password(pw) => handle.authenticate_password(host.username.clone(), pw).await,
     }
     .map_err(|e| into_connect_error(e.into()))?
     .success();
 
     if !signed_in {
-        trace.step("The server refused the sign-in");
+        ctx.trace.step("The server refused the sign-in");
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
         return Err(ConnectError::new(
             "auth",
-            if host.auth == AuthKind::Key {
-                "The server refused this key. Check the user name, and that the matching public key is in ~/.ssh/authorized_keys."
-            } else {
-                "The server refused the user name or password."
+            match (host.auth, host.cert_path.is_some()) {
+                (AuthKind::Key, true) => "The server refused the certificate. Check that it is signed by a CA the server trusts (TrustedUserCAKeys), is still valid, and lists this user as a principal.".to_string(),
+                (AuthKind::Key, false) => "The server refused this key. Check the user name, and that the matching public key is in ~/.ssh/authorized_keys.".to_string(),
+                _ => format!("{} refused the user name or password.", host.name),
             },
         ));
     }
+    ctx.trace.step(format!("Signed in to {}", host.name));
+    Ok(handle)
+}
 
-    trace.step("Signed in");
-    let _ = store.mark_connected(&host.id, now_secs());
-    Ok(Arc::new(handle))
+/// Connect to `host:port` through an HTTP CONNECT or SOCKS5 proxy (without a password).
+async fn proxy_connect(trace: &Trace, proxy: &crate::store::Proxy, host: &str, port: u16) -> Result<TcpStream, ConnectError> {
+    use crate::store::ProxyKind;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let kind = match proxy.kind {
+        ProxyKind::Socks5 => "SOCKS5",
+        ProxyKind::Http => "HTTP",
+    };
+    trace.step(format!("Using {kind} proxy {}:{}", proxy.host, proxy.port));
+    let mut s = tcp_connect(trace, &proxy.host, proxy.port).await?;
+    let fail = |m: String| ConnectError::new("network", m);
+    let io_err = |e: std::io::Error| ConnectError::new("network", format!("The proxy dropped the connection ({e})."));
+
+    let work = async {
+        match proxy.kind {
+            ProxyKind::Socks5 => {
+                s.write_all(&[5, 1, 0]).await.map_err(io_err)?;
+                let mut hello = [0u8; 2];
+                s.read_exact(&mut hello).await.map_err(io_err)?;
+                if hello[0] != 5 {
+                    return Err(fail(format!("{}:{} is not a SOCKS5 proxy.", proxy.host, proxy.port)));
+                }
+                if hello[1] != 0 {
+                    return Err(fail("The SOCKS5 proxy wants a password. Only proxies without one are supported.".into()));
+                }
+                let mut req = vec![5, 1, 0];
+                match host.parse::<std::net::IpAddr>() {
+                    Ok(std::net::IpAddr::V4(ip)) => {
+                        req.push(1);
+                        req.extend_from_slice(&ip.octets());
+                    }
+                    Ok(std::net::IpAddr::V6(ip)) => {
+                        req.push(4);
+                        req.extend_from_slice(&ip.octets());
+                    }
+                    Err(_) => {
+                        if host.len() > 255 {
+                            return Err(fail("The host name is too long for SOCKS5.".into()));
+                        }
+                        req.push(3);
+                        req.push(host.len() as u8);
+                        req.extend_from_slice(host.as_bytes());
+                    }
+                }
+                req.extend_from_slice(&port.to_be_bytes());
+                s.write_all(&req).await.map_err(io_err)?;
+                let mut head = [0u8; 4];
+                s.read_exact(&mut head).await.map_err(io_err)?;
+                if head[1] != 0 {
+                    let why = match head[1] {
+                        2 => "the proxy's rules do not allow it",
+                        3 => "the network is unreachable from the proxy",
+                        4 => "the host is unreachable from the proxy",
+                        5 => "the server refused the connection",
+                        6 => "it timed out",
+                        _ => "the proxy refused",
+                    };
+                    return Err(fail(format!("The proxy could not reach {host}:{port}: {why}.")));
+                }
+                let skip = match head[3] {
+                    1 => 4 + 2,
+                    4 => 16 + 2,
+                    3 => {
+                        let mut n = [0u8; 1];
+                        s.read_exact(&mut n).await.map_err(io_err)?;
+                        n[0] as usize + 2
+                    }
+                    _ => return Err(fail("The SOCKS5 proxy sent a reply this app does not understand.".into())),
+                };
+                let mut rest = vec![0u8; skip];
+                s.read_exact(&mut rest).await.map_err(io_err)?;
+            }
+            ProxyKind::Http => {
+                let target = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
+                s.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes()).await.map_err(io_err)?;
+                // Read the reply head one byte at a time, so nothing after it (the SSH banner) is eaten.
+                let mut head = Vec::with_capacity(256);
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if head.len() > 8192 {
+                        return Err(fail("The HTTP proxy's reply is too long.".into()));
+                    }
+                    s.read_exact(&mut b).await.map_err(io_err)?;
+                    head.push(b[0]);
+                }
+                let status = String::from_utf8_lossy(&head).lines().next().unwrap_or("").to_string();
+                let code = status.split_whitespace().nth(1).unwrap_or("");
+                if code != "200" {
+                    let hint = if code == "407" { " It wants a password; only proxies without one are supported." } else { "" };
+                    return Err(fail(format!("The HTTP proxy refused the tunnel to {target}: {status}.{hint}")));
+                }
+            }
+        }
+        Ok::<(), ConnectError>(())
+    };
+    tokio::time::timeout(TCP_TIMEOUT, work)
+        .await
+        .map_err(|_| fail("The proxy did not answer in time.".into()))??;
+    trace.step(format!("Proxy tunnel to {host}:{port} open"));
+    Ok(s)
+}
+
+/// This computer's SSH agent, for agent forwarding.
+async fn local_agent() -> std::io::Result<Box<dyn Io>> {
+    #[cfg(all(unix, not(target_os = "android"), not(target_os = "ios")))]
+    {
+        let path = std::env::var("SSH_AUTH_SOCK").map_err(|_| std::io::Error::other("SSH_AUTH_SOCK is not set: no SSH agent is running"))?;
+        Ok(Box::new(tokio::net::UnixStream::connect(path).await?) as Box<dyn Io>)
+    }
+    #[cfg(windows)]
+    {
+        let name = std::env::var("SSH_AUTH_SOCK").ok().filter(|s| s.starts_with(r"\\.\pipe\")).unwrap_or_else(|| r"\\.\pipe\openssh-ssh-agent".into());
+        Ok(Box::new(tokio::net::windows::named_pipe::ClientOptions::new().open(name)?) as Box<dyn Io>)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Err(std::io::Error::other("there is no SSH agent on this device"))
+    }
 }
 
 /// Resolve the name, then try each address in turn. Each address gets a short turn of its own so a
@@ -526,10 +767,39 @@ pub async fn open(
         .request_pty(false, "xterm-256color", args.cols.max(1) as u32, args.rows.max(1) as u32, 0, 0, &[])
         .await
         .map_err(|e| into_connect_error(e.into()))?;
+    // Environment first: a server applies it only before the shell starts, and only the names its
+    // sshd_config AcceptEnv allows (the rest are dropped without an error).
+    let mut env: Vec<(String, String)> = host.env.iter().map(|v| (v.name.clone(), v.value.clone())).collect();
+    if host.utf8 {
+        for name in ["LANG", "LC_CTYPE"] {
+            if !env.iter().any(|(n, _)| n == name) {
+                env.push((name.into(), "C.UTF-8".into()));
+            }
+        }
+    }
+    if !env.is_empty() {
+        let names: Vec<&str> = env.iter().map(|(n, _)| n.as_str()).collect();
+        trace.step(format!("Sending environment: {} (the server keeps only what AcceptEnv allows)", names.join(", ")));
+        for (name, value) in &env {
+            let _ = channel.set_env(false, name.as_str(), value.as_str()).await;
+        }
+    }
+    if host.agent_forwarding {
+        trace.step("Asking the server to forward your SSH agent");
+        let _ = channel.agent_forward(false).await;
+    }
     channel
         .request_shell(false)
         .await
         .map_err(|e| into_connect_error(e.into()))?;
+    if let Some(snippet) = host.startup_snippet_id.as_deref().and_then(|id| store.snippets().into_iter().find(|s| s.id == id)) {
+        trace.step(format!("Running startup snippet \"{}\"", snippet.name));
+        let mut line = snippet.command.into_bytes();
+        line.push(b'\r');
+        let _ = channel.data(&line[..]).await;
+    } else if host.startup_snippet_id.is_some() {
+        trace.step("The startup snippet was deleted: skipped");
+    }
 
     trace.step("Shell ready");
     let _ = trace.elapsed_ms();
@@ -628,12 +898,17 @@ mod tests {
     struct TestServer {
         dims: Arc<Mutex<Vec<(u32, u32)>>>,
         client_pub: Option<russh::keys::PublicKey>,
+        /// What the client asked for beyond a shell: "env NAME=value", "agent", "tunnel host:port".
+        seen: Arc<Mutex<Vec<String>>>,
+        /// Channels that are tunnels: their bytes belong to the onward connection, never echoed.
+        tunnels: Arc<Mutex<Vec<ChannelId>>>,
     }
 
     impl server::Server for TestServer {
         type Handler = Self;
         fn new_client(&mut self, _: Option<SocketAddr>) -> Self {
-            self.clone()
+            // Channel ids are per connection, so each connection keeps its own list of tunnels.
+            TestServer { tunnels: Arc::new(Mutex::new(vec![])), ..self.clone() }
         }
     }
 
@@ -657,6 +932,38 @@ mod tests {
         }
 
         async fn channel_open_session(&mut self, _c: Channel<Msg>, _s: &mut ServerSession) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+
+        async fn env_request(&mut self, _c: ChannelId, name: &str, value: &str, _s: &mut ServerSession) -> Result<(), Self::Error> {
+            self.seen.lock().unwrap().push(format!("env {name}={value}"));
+            Ok(())
+        }
+
+        async fn agent_request(&mut self, _c: ChannelId, _s: &mut ServerSession) -> Result<bool, Self::Error> {
+            self.seen.lock().unwrap().push("agent".into());
+            Ok(true)
+        }
+
+        // A jump host: connect onward and pipe the tunnel through, like sshd does for ssh -J.
+        async fn channel_open_direct_tcpip(
+            &mut self,
+            channel: Channel<Msg>,
+            host: &str,
+            port: u32,
+            _oa: &str,
+            _op: u32,
+            _s: &mut ServerSession,
+        ) -> Result<bool, Self::Error> {
+            self.seen.lock().unwrap().push(format!("tunnel {host}:{port}"));
+            self.tunnels.lock().unwrap().push(channel.id());
+            let target = format!("{host}:{port}");
+            tokio::spawn(async move {
+                if let Ok(mut tcp) = tokio::net::TcpStream::connect(target).await {
+                    let mut ch = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut ch, &mut tcp).await;
+                }
+            });
             Ok(true)
         }
 
@@ -696,6 +1003,9 @@ mod tests {
         }
 
         async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut ServerSession) -> Result<(), Self::Error> {
+            if self.tunnels.lock().unwrap().contains(&channel) {
+                return Ok(());
+            }
             if data == b"FLOOD\r" {
                 let chunk = vec![b'x'; 65_536];
                 for _ in 0..(FLOOD_BYTES / 65_536) {
@@ -738,6 +1048,7 @@ mod tests {
         host: Host,
         dims: Arc<Mutex<Vec<(u32, u32)>>>,
         dir: std::path::PathBuf,
+        seen: Arc<Mutex<Vec<String>>>,
     }
 
     impl Drop for Rig {
@@ -760,7 +1071,8 @@ mod tests {
         let config = Arc::new(config);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let mut srv = TestServer { dims: dims.clone(), client_pub };
+        let seen = Arc::new(Mutex::new(vec![]));
+        let mut srv = TestServer { dims: dims.clone(), client_pub, seen: seen.clone(), tunnels: Arc::new(Mutex::new(vec![])) };
         tokio::spawn(async move {
             loop {
                 let Ok((socket, peer)) = listener.accept().await else { return };
@@ -784,9 +1096,10 @@ mod tests {
                 auth,
                 key_path: None,
                 last_connected: None,
+                ..Default::default()
             })
             .unwrap();
-        Rig { store, sessions, ui, host, dims, dir }
+        Rig { store, sessions, ui, host, dims, dir, seen }
     }
 
     struct Output {
@@ -949,6 +1262,182 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn environment_utf8_agent_and_startup_snippet_reach_the_server() {
+        let r = rig(true, AuthKind::Password, None).await;
+        let snippet = r.store.save_snippet(crate::store::Snippet { id: String::new(), name: "hello".into(), command: "echo started".into() }).unwrap();
+        let mut h = r.host.clone();
+        h.env = vec![crate::store::EnvVar { name: "TZ".into(), value: "UTC".into() }, crate::store::EnvVar { name: "LANG".into(), value: "de_DE.UTF-8".into() }];
+        h.utf8 = true;
+        h.agent_forwarding = true;
+        h.startup_snippet_id = Some(snippet.id.clone());
+        let h = r.store.save_host(h).unwrap();
+
+        let (sink, out) = output();
+        let id = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&h, Some("pw-ok")), sink).await.map_err(|e| e.message).unwrap();
+        // The test server echoes what it receives, so the snippet's text coming back proves it was typed.
+        until("snippet", || text(&out).contains("echo started\r")).await;
+        let seen = r.seen.lock().unwrap().clone();
+        assert!(seen.contains(&"env TZ=UTC".to_string()), "{seen:?}");
+        // The person's own LANG wins over the UTF-8 default; LC_CTYPE is added.
+        assert!(seen.contains(&"env LANG=de_DE.UTF-8".to_string()), "{seen:?}");
+        assert!(!seen.contains(&"env LANG=C.UTF-8".to_string()), "{seen:?}");
+        assert!(seen.contains(&"env LC_CTYPE=C.UTF-8".to_string()), "{seen:?}");
+        assert!(seen.contains(&"agent".to_string()), "{seen:?}");
+        r.sessions.close(&id);
+    }
+
+    #[tokio::test]
+    async fn nothing_extra_is_sent_when_the_options_are_off() {
+        let r = rig(true, AuthKind::Password, None).await;
+        let (sink, out) = output();
+        let id = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&r.host, Some("pw-ok")), sink).await.map_err(|e| e.message).unwrap();
+        until("greeting", || text(&out).contains("ready")).await;
+        assert!(r.seen.lock().unwrap().is_empty(), "{:?}", r.seen.lock().unwrap());
+        r.sessions.close(&id);
+    }
+
+    /// A one-connection proxy: SOCKS5 (no auth) or HTTP CONNECT, piping to whatever it is asked for.
+    async fn proxy(kind: crate::store::ProxyKind) -> (u16, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = Arc::new(Mutex::new(vec![]));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let target = match kind {
+                        crate::store::ProxyKind::Socks5 => {
+                            let mut hello = [0u8; 3];
+                            c.read_exact(&mut hello).await.unwrap();
+                            c.write_all(&[5, 0]).await.unwrap();
+                            let mut head = [0u8; 4];
+                            c.read_exact(&mut head).await.unwrap();
+                            let host = match head[3] {
+                                1 => {
+                                    let mut ip = [0u8; 4];
+                                    c.read_exact(&mut ip).await.unwrap();
+                                    std::net::Ipv4Addr::from(ip).to_string()
+                                }
+                                3 => {
+                                    let mut n = [0u8; 1];
+                                    c.read_exact(&mut n).await.unwrap();
+                                    let mut name = vec![0u8; n[0] as usize];
+                                    c.read_exact(&mut name).await.unwrap();
+                                    String::from_utf8(name).unwrap()
+                                }
+                                _ => panic!("unexpected address type"),
+                            };
+                            let mut p = [0u8; 2];
+                            c.read_exact(&mut p).await.unwrap();
+                            c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+                            format!("{host}:{}", u16::from_be_bytes(p))
+                        }
+                        crate::store::ProxyKind::Http => {
+                            let mut head = Vec::new();
+                            let mut b = [0u8; 1];
+                            while !head.ends_with(b"\r\n\r\n") {
+                                c.read_exact(&mut b).await.unwrap();
+                                head.push(b[0]);
+                            }
+                            let line = String::from_utf8_lossy(&head).lines().next().unwrap().to_string();
+                            c.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await.unwrap();
+                            line.split_whitespace().nth(1).unwrap().to_string()
+                        }
+                    };
+                    log.lock().unwrap().push(target.clone());
+                    let mut up = tokio::net::TcpStream::connect(target).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut c, &mut up).await;
+                });
+            }
+        });
+        (port, asked)
+    }
+
+    #[tokio::test]
+    async fn connects_through_a_socks5_or_http_proxy() {
+        for kind in [crate::store::ProxyKind::Socks5, crate::store::ProxyKind::Http] {
+            let r = rig(true, AuthKind::Password, None).await;
+            let (pport, asked) = proxy(kind).await;
+            let mut h = r.host.clone();
+            h.proxy = Some(crate::store::Proxy { kind, host: "127.0.0.1".into(), port: pport });
+            let h = r.store.save_host(h).unwrap();
+            let (sink, out) = output();
+            let id = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&h, Some("pw-ok")), sink).await.map_err(|e| e.message).unwrap();
+            until("greeting through proxy", || text(&out).contains("ready")).await;
+            assert_eq!(asked.lock().unwrap().clone(), vec![format!("127.0.0.1:{}", h.port)], "{kind:?}");
+            let log = r.ui.log.lock().unwrap().clone();
+            assert!(log.iter().any(|l| l.contains("Proxy tunnel to")), "{log:#?}");
+            r.sessions.close(&id);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusing_proxy_is_explained() {
+        let r = rig(true, AuthKind::Password, None).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let pport = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            if let Ok((mut c, _)) = listener.accept().await {
+                let mut buf = [0u8; 512];
+                let _ = c.read(&mut buf).await;
+                let _ = c.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+            }
+        });
+        let mut h = r.host.clone();
+        h.proxy = Some(crate::store::Proxy { kind: crate::store::ProxyKind::Http, host: "127.0.0.1".into(), port: pport });
+        let h = r.store.save_host(h).unwrap();
+        let (sink, _o) = output();
+        let e = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&h, Some("pw-ok")), sink).await.unwrap_err();
+        assert_eq!(e.code, "network");
+        assert!(e.message.contains("407") && e.message.contains("password"), "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn reaches_a_host_through_a_jump_host_signed_in_with_its_key() {
+        let client = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+        let r = rig(true, AuthKind::Password, Some(client.public_key().clone())).await;
+        let key_file = r.dir.join("jump_ed25519");
+        std::fs::write(&key_file, client.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap().as_bytes()).unwrap();
+
+        // The jump host is the same test server, signed in with the key; the target is reached
+        // through it with a password.
+        let mut jump = r.host.clone();
+        jump.id = String::new();
+        jump.name = "bastion".into();
+        jump.auth = AuthKind::Key;
+        jump.key_path = Some(key_file.to_string_lossy().into_owned());
+        let jump = r.store.save_host(jump).unwrap();
+        let mut target = r.host.clone();
+        target.jump_host_id = Some(jump.id.clone());
+        let target = r.store.save_host(target).unwrap();
+
+        let (sink, out) = output();
+        let id = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&target, Some("pw-ok")), sink).await.map_err(|e| e.message).unwrap();
+        until("greeting through the jump", || text(&out).contains("ready")).await;
+        assert!(r.seen.lock().unwrap().contains(&format!("tunnel 127.0.0.1:{}", target.port)), "{:?}", r.seen.lock().unwrap());
+        let log = r.ui.log.lock().unwrap().clone();
+        for step in ["Going through jump host bastion", "Signed in to bastion", "Tunnel open", "Signed in to test", "Shell ready"] {
+            assert!(log.iter().any(|l| l.contains(step)), "missing {step:?} in {log:#?}");
+        }
+        // Typing still flows end to end through the tunnel.
+        r.sessions.write(&id, b"through\r".to_vec()).unwrap();
+        until("echo through the jump", || text(&out).contains("through\r")).await;
+        r.sessions.close(&id);
+
+        // A jump host that signs in with a password is refused before anything is sent.
+        let mut pw_jump = jump.clone();
+        pw_jump.auth = AuthKind::Password;
+        pw_jump.key_path = None;
+        r.store.save_host(pw_jump).unwrap();
+        let (sink, _o) = output();
+        let e = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&target, Some("pw-ok")), sink).await.unwrap_err();
+        assert!(e.message.contains("needs a saved key"), "{}", e.message);
+    }
+
+    #[tokio::test]
     async fn a_flood_waits_for_the_window_instead_of_filling_memory() {
         let r = rig(true, AuthKind::Password, None).await;
         let (sink, out) = output();
@@ -1006,6 +1495,7 @@ mod tests {
                 auth: AuthKind::Key,
                 key_path: Some(key.into()),
                 last_connected: None,
+                ..Default::default()
             })
             .unwrap();
 

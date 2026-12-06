@@ -18,14 +18,41 @@ use rand_core::OsRng;
 use russh::keys::{self, ssh_key::LineEnding, Algorithm, EcdsaCurve, HashAlg, PrivateKey, PublicKey};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuthKind {
+    #[default]
     Password,
     Key,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A proxy the first hop goes through. Only proxies without a password: a password here would have
+/// to be stored, and nothing in this app stores passwords.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProxyKind {
+    Socks5,
+    Http,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proxy {
+    pub kind: ProxyKind,
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvVar {
+    pub name: String,
+    pub value: String,
+}
+
+/// How many hosts a chain may pass through before the target.
+pub const MAX_JUMPS: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Host {
     pub id: String,
@@ -40,6 +67,26 @@ pub struct Host {
     /// Unix seconds of the last successful connection, for the History tab.
     #[serde(default)]
     pub last_connected: Option<u64>,
+    /// An OpenSSH user certificate (`id_ed25519-cert.pub`) signed for `key_path`'s key.
+    #[serde(default)]
+    pub cert_path: Option<String>,
+    /// Let the server use this computer's SSH agent (for `git` or a further `ssh` from the server).
+    #[serde(default)]
+    pub agent_forwarding: bool,
+    /// A snippet typed into the shell as soon as it opens.
+    #[serde(default)]
+    pub startup_snippet_id: Option<String>,
+    /// Reach this host through another saved host (ssh -J). That host can have its own jump.
+    #[serde(default)]
+    pub jump_host_id: Option<String>,
+    #[serde(default)]
+    pub proxy: Option<Proxy>,
+    /// Sent with the session. The server applies only names its sshd_config AcceptEnv allows.
+    #[serde(default)]
+    pub env: Vec<EnvVar>,
+    /// Ask for a UTF-8 locale (LANG and LC_CTYPE=C.UTF-8) unless `env` sets them.
+    #[serde(default)]
+    pub utf8: bool,
 }
 
 /// Metadata for an SSH key in the Keychain. Private key bytes never appear in `keys.json`.
@@ -294,6 +341,59 @@ fn inspect_private_key(
     }
 }
 
+/// Tidy and check the advanced options. Errors are sentences for the host form.
+fn validate_options(host: &mut Host) -> Result<(), StoreError> {
+    let bad = |m: &str| Err(StoreError::Invalid(m.into()));
+    host.cert_path = host.cert_path.take().map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+    if host.cert_path.is_some() && host.auth != AuthKind::Key {
+        return bad("A certificate goes with a private key: choose Private key to sign in.");
+    }
+    host.startup_snippet_id = host.startup_snippet_id.take().filter(|s| !s.is_empty());
+    host.jump_host_id = host.jump_host_id.take().filter(|s| !s.is_empty());
+    if let Some(p) = &mut host.proxy {
+        p.host = p.host.trim().to_string();
+        if p.host.is_empty() || p.host.contains(char::is_whitespace) || p.host.chars().any(char::is_control) {
+            return bad("Enter the proxy's address.");
+        }
+        if p.port == 0 {
+            return bad("The proxy port must be 1-65535.");
+        }
+    }
+    if host.env.len() > 32 {
+        return bad("At most 32 environment variables.");
+    }
+    for v in &mut host.env {
+        v.name = v.name.trim().to_string();
+        let mut chars = v.name.chars();
+        let ok_first = chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+        if !ok_first || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') || v.name.len() > 64 {
+            return Err(StoreError::Invalid(format!("{:?} is not a valid variable name: letters, digits and _ only, not starting with a digit.", v.name)));
+        }
+        if v.value.chars().any(char::is_control) || v.value.len() > 1024 {
+            return Err(StoreError::Invalid(format!("The value of {} has a line break or is too long.", v.name)));
+        }
+    }
+    Ok(())
+}
+
+/// A jump chain must end, must not come back to this host, and must stay short.
+fn check_chain(host: &Host, first: &str, hosts: &[Host]) -> Result<(), StoreError> {
+    let mut next = Some(first.to_string());
+    let mut hops = 0;
+    while let Some(id) = next {
+        if !host.id.is_empty() && id == host.id {
+            return Err(StoreError::Invalid("A host cannot reach itself through a jump: that makes a loop.".into()));
+        }
+        hops += 1;
+        if hops > MAX_JUMPS {
+            return Err(StoreError::Invalid(format!("At most {MAX_JUMPS} jump hosts in a chain.")));
+        }
+        let jump = hosts.iter().find(|h| h.id == id).ok_or_else(|| StoreError::Invalid("That jump host no longer exists.".into()))?;
+        next = jump.jump_host_id.clone();
+    }
+    Ok(())
+}
+
 /// Versions up to 0.1.0 seeded these six snippets on first launch. There are no default snippets any
 /// more, so a snippet that is still exactly one of them (same name and same command, so never one
 /// the person wrote or edited) is removed once on startup.
@@ -420,8 +520,12 @@ impl Store {
         if host.name.is_empty() {
             host.name = host.host.clone();
         }
+        validate_options(&mut host)?;
         let _guard = self.lock.lock().unwrap();
         let mut hosts: Vec<Host> = self.read("hosts");
+        if let Some(jump) = host.jump_host_id.clone() {
+            check_chain(&host, &jump, &hosts)?;
+        }
         if host.id.is_empty() {
             host.id = uuid::Uuid::new_v4().to_string();
             hosts.push(host.clone());
@@ -439,6 +543,9 @@ impl Store {
     pub fn delete_host(&self, id: &str) -> Result<(), StoreError> {
         let _guard = self.lock.lock().unwrap();
         let mut hosts: Vec<Host> = self.read("hosts");
+        if let Some(user) = hosts.iter().find(|h| h.jump_host_id.as_deref() == Some(id)) {
+            return Err(StoreError::Invalid(format!("{} reaches its server through this host. Change that first.", user.name)));
+        }
         hosts.retain(|h| h.id != id);
         self.write("hosts", &hosts)
     }
@@ -808,6 +915,7 @@ mod tests {
             auth: AuthKind::Password,
             key_path: None,
             last_connected: None,
+            ..Default::default()
         }
     }
 
@@ -1022,5 +1130,74 @@ mod tests {
         assert!(store.save_host(bad_host).is_err());
 
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn advanced_options_are_checked_and_tidied() {
+        let (store, dir) = temp_store();
+        let mut h = host("web");
+        h.env = vec![EnvVar { name: " TZ ".into(), value: "UTC".into() }];
+        h.proxy = Some(Proxy { kind: ProxyKind::Socks5, host: " 127.0.0.1 ".into(), port: 1080 });
+        h.cert_path = Some("   ".into());
+        let saved = store.save_host(h.clone()).unwrap();
+        assert_eq!(saved.env[0].name, "TZ");
+        assert_eq!(saved.proxy.as_ref().unwrap().host, "127.0.0.1");
+        assert_eq!(saved.cert_path, None);
+
+        for (bad, why) in [
+            (EnvVar { name: "1X".into(), value: "".into() }, "valid variable name"),
+            (EnvVar { name: "A-B".into(), value: "".into() }, "valid variable name"),
+            (EnvVar { name: "A".into(), value: "x\ny".into() }, "line break"),
+        ] {
+            let mut h2 = host("x");
+            h2.env = vec![bad];
+            let e = store.save_host(h2).unwrap_err().to_string();
+            assert!(e.contains(why), "{e}");
+        }
+        let mut h3 = host("x");
+        h3.cert_path = Some("~/.ssh/id-cert.pub".into());
+        assert!(store.save_host(h3).unwrap_err().to_string().contains("certificate"));
+        let mut h4 = host("x");
+        h4.proxy = Some(Proxy { kind: ProxyKind::Http, host: "".into(), port: 8080 });
+        assert!(store.save_host(h4).unwrap_err().to_string().contains("proxy"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn jump_chains_must_end_and_cannot_loop() {
+        let (store, dir) = temp_store();
+        let a = store.save_host(host("a")).unwrap();
+        let mut b = host("b");
+        b.jump_host_id = Some(a.id.clone());
+        let b = store.save_host(b).unwrap();
+
+        // a through b would be a -> b -> a.
+        let mut a2 = a.clone();
+        a2.jump_host_id = Some(b.id.clone());
+        assert!(store.save_host(a2).unwrap_err().to_string().contains("loop"));
+
+        // A host that others jump through cannot be deleted from under them.
+        assert!(store.delete_host(&a.id).unwrap_err().to_string().contains("reaches its server through"));
+
+        // A missing jump host is refused.
+        let mut c = host("c");
+        c.jump_host_id = Some("gone".into());
+        assert!(store.save_host(c).unwrap_err().to_string().contains("no longer exists"));
+
+        // Chains longer than MAX_JUMPS are refused.
+        let mut prev = b.id.clone();
+        for n in 0..MAX_JUMPS {
+            let mut h = host(&format!("h{n}"));
+            h.jump_host_id = Some(prev.clone());
+            match store.save_host(h) {
+                Ok(saved) => prev = saved.id,
+                Err(e) => {
+                    assert!(e.to_string().contains("At most"), "{e}");
+                    fs::remove_dir_all(dir).ok();
+                    return;
+                }
+            }
+        }
+        panic!("a chain longer than {MAX_JUMPS} was accepted");
     }
 }

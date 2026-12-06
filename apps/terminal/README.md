@@ -21,6 +21,7 @@ A small SSH terminal for your servers. One app for Windows, macOS, Linux, Androi
 | **Schedules** | Run a command in a tab later, once or on repeat. The computer is kept from sleeping while any wait; closing the tab or the app asks first, because both cancel them. |
 | **Install VPSGUI** | One button types the VPSGUI installer into the connected host's shell, after showing the exact command. The installer itself asks before it changes anything. |
 | **Shortcuts** | Ctrl+Shift+T new, Ctrl+Shift+W close, Ctrl+Tab / Alt+1-9 switch, Ctrl+Shift+C / V copy and paste, Ctrl+Shift+S schedule, Ctrl+/ for the full list (Cmd on a Mac). None takes a key the shell uses. |
+| **Host options** | Jump host (ssh -J, chains of up to three), SOCKS5 or HTTP CONNECT proxy for the first hop, OpenSSH user certificates, agent forwarding, a startup snippet, environment variables, and a UTF-8 locale. Proxies that need a password, FIDO2/security keys, passkeys and Mosh are not supported. |
 | **Phones** | A key row (Esc, Tab, Ctrl, arrows, `| / - ~ $`) above the keyboard, and the panel becomes a bottom sheet. |
 
 ## Security

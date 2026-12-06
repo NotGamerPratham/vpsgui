@@ -1486,6 +1486,7 @@ mod tests {
                 auth: AuthKind::Password,
                 key_path: None,
                 last_connected: None,
+                ..Default::default()
             })
             .unwrap();
 

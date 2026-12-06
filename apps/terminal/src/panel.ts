@@ -344,7 +344,7 @@ export class Panel {
     try {
       switch (act) {
         case 'new-host': {
-          const v = await hostDialog(undefined, this.keys, this.d.api);
+          const v = await hostDialog(undefined, this.keys, this.d.api, { hosts: this.hosts, snippets: this.snippets });
           if (v) {
             await this.d.api.saveHost(v);
             await this.notifyChanged();
@@ -353,7 +353,7 @@ export class Panel {
         }
         case 'edit-host': {
           if (!host) break;
-          const v = await hostDialog(host, this.keys, this.d.api);
+          const v = await hostDialog(host, this.keys, this.d.api, { hosts: this.hosts, snippets: this.snippets });
           if (v) {
             await this.d.api.saveHost(v);
             await this.notifyChanged();

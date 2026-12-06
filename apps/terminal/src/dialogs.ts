@@ -2,7 +2,10 @@ import { asConnectError, type Api } from './api';
 import { copyText, h, icon, toast, $ } from './dom';
 import {
   authorizedKeysCommand,
+  envToText,
   formatBytes,
+  jumpCandidates,
+  parseEnvText,
   hostLabel,
   isSupportedKeyFilename,
   keyShortType,
@@ -159,7 +162,12 @@ export async function browseSupportedKeyFile(api: Api): Promise<PickedKeyFile | 
 
 // ---- host ------------------------------------------------------------------------------------
 
-export function hostDialog(existing?: Host, keys: KeyEntry[] = [], api?: Api): Promise<Partial<Host> | null> {
+export function hostDialog(
+  existing?: Host,
+  keys: KeyEntry[] = [],
+  api?: Api,
+  others: { hosts: Host[]; snippets: Snippet[] } = { hosts: [], snippets: [] },
+): Promise<Partial<Host> | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: Partial<Host> | null) => {
@@ -237,11 +245,60 @@ export function hostDialog(existing?: Host, keys: KeyEntry[] = [], api?: Api): P
     );
     const radio = (value: AuthKind, label: string) =>
       h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'auth', value, checked: auth === value, onchange: () => { auth = value; sync(); } }), h('span', { text: label }));
+    // ---- more options (the same set Termius-style clients offer, where this app can honour them) ----
+    const certPath = input({ value: existing?.certPath ?? '', placeholder: '~/.ssh/id_ed25519-cert.pub' }) as HTMLInputElement;
+    const certField = field('Certificate (optional)', certPath, 'An OpenSSH user certificate signed for the key above.');
+    const agentFwd = h('input', { type: 'checkbox', checked: !!existing?.agentForwarding }) as HTMLInputElement;
+    const utf8 = h('input', { type: 'checkbox', checked: !!existing?.utf8 }) as HTMLInputElement;
+    const startup = h(
+      'select',
+      { class: 'select' },
+      h('option', { value: '', text: others.snippets.length ? 'None' : 'None (save a snippet first)' }),
+      ...others.snippets.map((s) => h('option', { value: s.id, text: s.name })),
+    ) as HTMLSelectElement;
+    startup.value = existing?.startupSnippetId ?? '';
+    const jumpChoices = jumpCandidates(others.hosts, existing?.id).filter((x) => x.id !== existing?.id);
+    const jump = h(
+      'select',
+      { class: 'select' },
+      h('option', { value: '', text: 'Direct (no jump host)' }),
+      ...jumpChoices.map((x) => h('option', { value: x.id, text: `${x.name} (${x.username}@${x.host})${x.auth === 'key' && x.keyPath ? '' : ' - needs a saved key'}` })),
+    ) as HTMLSelectElement;
+    jump.value = existing?.jumpHostId ?? '';
+    const proxyKind = h('select', { class: 'select' }, h('option', { value: '', text: 'No proxy' }), h('option', { value: 'socks5', text: 'SOCKS5' }), h('option', { value: 'http', text: 'HTTP CONNECT' })) as HTMLSelectElement;
+    proxyKind.value = existing?.proxy?.kind ?? '';
+    const proxyHost = input({ value: existing?.proxy?.host ?? '', placeholder: '127.0.0.1' }) as HTMLInputElement;
+    const proxyPort = input({ value: existing?.proxy ? String(existing.proxy.port) : '1080', inputmode: 'numeric' }) as HTMLInputElement;
+    const proxyRow = h('div', { class: 'row' }, field('Proxy address', proxyHost), field('Port', proxyPort));
+    const envText = h('textarea', { rows: '3', spellcheck: 'false', class: 'mono', placeholder: 'TZ=UTC\nEDITOR=vim' }) as HTMLTextAreaElement;
+    envText.value = envToText(existing?.env);
+    const check = (box: HTMLInputElement, label: string, hint: string) =>
+      h('label', { class: 'check' }, box, h('span', {}, h('span', { text: label }), h('span', { class: 'hint', text: hint })));
+    const hasMore =
+      !!existing &&
+      !!(existing.certPath || existing.agentForwarding || existing.startupSnippetId || existing.jumpHostId || existing.proxy || existing.env?.length || existing.utf8);
+    const more = h(
+      'details',
+      { class: 'more', open: hasMore },
+      h('summary', { text: 'More options' }),
+      certField,
+      field('Jump host', jump, 'Reach this server through another saved host (ssh -J). The jump host signs in with its saved key.'),
+      field('Proxy', proxyKind, 'For the first hop. Proxies that need a password are not supported.'),
+      proxyRow,
+      field('Startup snippet', startup, 'Typed into the shell as soon as it opens.'),
+      field('Environment variables', envText, 'NAME=value, one per line. The server keeps only the names its AcceptEnv setting allows.'),
+      check(agentFwd, 'Agent forwarding', "Lets this server use your computer's SSH agent, for git or a further ssh. Only turn it on for servers you trust: anyone with root there can use your keys while you are connected."),
+      check(utf8, 'UTF-8', 'Ask the server for a UTF-8 locale (LANG and LC_CTYPE=C.UTF-8), unless set above.'),
+    );
+
     const sync = () => {
       const isKey = auth === 'key';
       keychainField.hidden = !isKey || keys.length === 0;
       keyField.hidden = !isKey || (keys.length > 0 && keySelect.value === '__paste__');
+      certField.hidden = !isKey;
+      proxyRow.hidden = proxyKind.value === '';
     };
+    proxyKind.addEventListener('change', () => sync());
     const error = h('p', { class: 'error', role: 'alert', hidden: true });
 
     const save = h('button', { type: 'submit', class: 'primary', text: existing ? 'Save' : 'Add host' });
@@ -256,6 +313,7 @@ export function hostDialog(existing?: Host, keys: KeyEntry[] = [], api?: Api): P
         keychainField,
         keyField,
         h('p', { class: 'note', text: 'Passwords are asked for when you connect and are never stored.' }),
+        more,
       ],
       actions('Cancel', save, () => finish(null)),
       () => {
@@ -263,7 +321,32 @@ export function hostDialog(existing?: Host, keys: KeyEntry[] = [], api?: Api): P
         if (!address.value.trim()) return show('Enter the server address.');
         if (!Number.isInteger(p) || p < 1 || p > 65535) return show('Port must be a number from 1 to 65535.');
         if (!user.value.trim()) return show('Enter the user name.');
+        const env = parseEnvText(envText.value);
+        if (env.error) {
+          more.open = true;
+          return show(`Environment variables: ${env.error}`);
+        }
+        let proxy: Host['proxy'] = null;
+        if (proxyKind.value) {
+          const pp = Number(proxyPort.value);
+          if (!proxyHost.value.trim()) {
+            more.open = true;
+            return show("Enter the proxy's address.");
+          }
+          if (!Number.isInteger(pp) || pp < 1 || pp > 65535) {
+            more.open = true;
+            return show('The proxy port must be a number from 1 to 65535.');
+          }
+          proxy = { kind: proxyKind.value as 'socks5' | 'http', host: proxyHost.value.trim(), port: pp };
+        }
         finish({
+          certPath: auth === 'key' ? certPath.value.trim() || null : null,
+          agentForwarding: agentFwd.checked,
+          utf8: utf8.checked,
+          startupSnippetId: startup.value || null,
+          jumpHostId: jump.value || null,
+          proxy,
+          env: env.vars,
           ...(existing ? { id: existing.id } : {}),
           name: name.value,
           host: address.value,

@@ -665,3 +665,42 @@ export function explainConnectError(code: string): { title: string; hint: string
  */
 export const VPSGUI_INSTALL_COMMAND =
   'curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && if [ "$(id -u)" = 0 ]; then sh vpsgui-install.sh; else sudo sh vpsgui-install.sh; fi';
+
+// ---- host options ----------------------------------------------------------------------------
+
+/** "NAME=value" lines into variables, or the first problem as a sentence. Blank lines and # comments are skipped. */
+export function parseEnvText(text: string): { vars: { name: string; value: string }[]; error: string | null } {
+  const vars: { name: string; value: string }[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq < 1) return { vars, error: `Line ${i + 1}: write NAME=value.` };
+    const name = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return { vars, error: `Line ${i + 1}: ${name} is not a valid name (letters, digits and _, not starting with a digit).` };
+    if (vars.some((v) => v.name === name)) return { vars, error: `Line ${i + 1}: ${name} is set twice.` };
+    vars.push({ name, value: line.slice(eq + 1).trim() });
+  }
+  if (vars.length > 32) return { vars, error: 'At most 32 variables.' };
+  return { vars, error: null };
+}
+
+export function envToText(vars: { name: string; value: string }[] | undefined): string {
+  return (vars ?? []).map((v) => `${v.name}=${v.value}`).join('\n');
+}
+
+/** Hosts a host may jump through: not itself, and not one that (eventually) jumps through it. */
+export function jumpCandidates<T extends { id: string; jumpHostId?: string | null }>(all: T[], selfId: string | undefined): T[] {
+  if (!selfId) return all;
+  const byId = new Map(all.map((h) => [h.id, h]));
+  const reachesSelf = (h: T): boolean => {
+    let cur: T | undefined = h;
+    for (let hops = 0; cur && hops < 10; hops++) {
+      if (cur.id === selfId) return true;
+      cur = cur.jumpHostId ? byId.get(cur.jumpHostId) : undefined;
+    }
+    return false;
+  };
+  return all.filter((h) => !reachesSelf(h));
+}
