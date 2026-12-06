@@ -82,12 +82,12 @@ export function ServicesPage() {
         setHalted(
           e.status === 429
             ? 'Locked out by the agent after repeated failed attempts. Live refresh stopped.'
-            : 'Unauthorized - set a valid Agent Token under Settings. Live refresh stopped.'
+            : 'Your session has ended. Sign in again. Live refresh stopped.'
         );
         setLoadError(
           e.status === 429
             ? 'Locked out by the agent after repeated failed attempts. Wait a few minutes.'
-            : 'Unauthorized - set a valid Agent Token under Settings to list systemd units.'
+            : 'Your session has ended. Sign in again to list systemd units.'
         );
         setServices([]);
       } else {

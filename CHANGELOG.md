@@ -13,7 +13,7 @@ Components carry their own version numbers today:
 
 | Component | Version | Where it is defined |
 |---|---|---|
-| Agent | 1.8.0 | `AGENT_VERSION` in `agent/server.js` |
+| Agent | 1.9.0 | `AGENT_VERSION` in `agent/server.js` |
 | Node SDK and CLI (`vpsgui`) | 1.3.0 | `sdk/node/package.json` |
 | Console | 1.0.0 | `package.json` |
 | Website | 1.0.0 | `website/package.json` |
@@ -43,8 +43,8 @@ Components carry their own version numbers today:
 - **`vpsgui create <username> [password]`** makes a dashboard account in one command (Node CLI 1.3.0,
   Python CLI 1.3.0, agent 1.8.0). Leave the password off and it asks twice with echo off; a password
   on the command line works but stays in shell history, so the command says so. The first account on a
-  host becomes its owner, later ones default to admin, and `--role` sets a label (owner, admin, devops,
-  developer or viewer; the agent does not enforce roles, so every account has full access). It warns before sending a password over plain HTTP to another machine. Behind it
+  host becomes its owner, later ones default to admin, and `--role` picks the role (owner, admin, devops,
+  developer or viewer); see the roles entry under Security. It warns before sending a password over plain HTTP to another machine. Behind it
   is `POST /api/v1/auth/accounts`, which needs the agent token (a dashboard session is refused), works
   any time rather than only on first run, opens no session, and answers 201, 409 for a taken name, 400
   with the reason, or 401. Both SDKs gain `accounts.create(...)`. `AGENT_USERS_DB` moves the account
@@ -86,6 +86,34 @@ Components carry their own version numbers today:
   `font-sans` now resolve to the same family, which also applies to the terminal and code samples.
 
 ### Security
+- **Dashboard roles are now enforced** (agent 1.9.0). Accounts carried a role (`owner`, `admin`, `devops`,
+  `developer`, `viewer`) that nothing checked, so a `viewer` could sign in and run `id -un` as root through
+  `/terminal/exec`; the same session could write files, reveal secrets, restore backups and install
+  packages. The agent now checks the role on every request against one table: `viewer` reads monitoring
+  data; `developer` adds file reads, container control and deployments; `devops` adds file writes,
+  services, firewall, reverse-proxy rules, backups and package installs; `admin` and `owner` add the shell
+  and the secret store. A route nobody classified is admin-only, an unknown role string has no permissions,
+  and the agent token (for the CLI and SDKs) is unchanged. `devops`, `admin` and `owner` are
+  root-equivalent, and the docs say so. A test runs the whole role-by-route table against a real agent and
+  fails if the check is removed.
+- **A session cookie can no longer be driven from another page.** SameSite treats different ports of one
+  host as the same site, and the agent compared hostnames only and parsed any body as JSON whatever its
+  Content-Type, so a page on another port could send a `text/plain` POST (no preflight) with the operator's
+  cookie and run commands. A body must now be labelled `application/json`; a state-changing request on a
+  cookie must be JSON or raw bytes, even with no body; and a browser `Origin` must match the `Host`
+  header's host and port (a proxy that drops the port still compares hostnames).
+- **The console no longer holds the agent token.** It was saved in `localStorage`, readable by any script
+  that ever ran on the page, and it is root-equivalent and never expires. The console now authenticates
+  with the HttpOnly session cookie only. The token is typed once, to create the first account, sent with
+  that one request and not stored; a copy an older console saved is deleted on sight. The Settings token
+  field is gone. The CLI and SDKs still use the token.
+- **The failed-sign-in lockout cannot be dodged by rotating `X-Forwarded-For`.** From loopback (a local
+  process, or the Vite dev proxy) every request could claim a new client address and never reach the
+  lockout. The agent now tracks a bounded number of claimed addresses and files further ones under the
+  peer, which locks after ten failures. `AGENT_TRUST_PROXY=0` ignores the header altogether.
+- **The agent token is printed to the service log only once**, when it is first generated, and never on a
+  restart (journald and pm2 logs are often readable by a wider group or shipped to a collector).
+- The console warns before you sign in over plain HTTP to another machine, with the certbot command.
 - Backup restore inspects an archive before extracting it. An uploaded archive is untrusted input to a
   process running as root, and the restore only confined the destination, not what tar writes inside
   it. Archives with absolute or `..` member names, hard links pointing outside the tree, special files,
@@ -98,12 +126,27 @@ Components carry their own version numbers today:
   tooling) and needs major-version bumps, so it is left for a separate change.
 
 ### Fixed
+- **systemd unit: `ProtectHome=read-only` and `RestrictSUIDSGID=yes` removed** (all three unit
+  definitions). The first made every write under `/home` and `/root` fail with a read-only filesystem error
+  although the file manager's default roots include them; the second stopped `dpkg` setting the setuid bit
+  on `sudo`, `passwd`, `mount` and the like, failing a package install partway. Neither protects a
+  service that is root and runs arbitrary commands by design.
+- **Package installs no longer hang until the five-minute timeout.** `apt-get` now runs with
+  `DEBIAN_FRONTEND=noninteractive` and `--force-confdef --force-confold`, and the agent closes stdin on
+  every command it runs, so a prompt cannot wait for an answer nobody can give.
+- **Changing a password could drop an account.** It read, hashed and wrote the account store outside the
+  lock that account creation uses; an overlapping create was silently lost (a test now reproduces it).
+- **The Windows system-path list held the wrong paths.** `'C:\Windows'` in JavaScript is `C:Windows`, so
+  the console never warned before an edit under Program Files. The backslashes are escaped.
+- A 9.8 MB third-party zip (`archive-rxcJn2/`, a GitKraken CLI download) and an empty tool database
+  (`.claude/data/`) are no longer tracked and are ignored; the Docker build context excludes the folders the
+  console image does not use (the terminal app's Rust `target/` alone can be gigabytes).
 - **The documentation no longer says VPSGUI has no real sign-in.** The README, `docs/SECURITY.md` and
   six places on the website (FAQ, limits, security page, security section, docs, security data) still
   described the login page as "a local profile gate" with "no user database", months after real accounts
   shipped, and the README contradicted itself within one screen. They now describe what exists:
   scrypt-hashed accounts and an HttpOnly session. They also now say plainly what does not: **roles are
-  labels the agent never checks, so every account can do what the agent token can.** A new test fails if
+  labels the agent never checks, so every account can do what the agent token can.** (Superseded: roles are now enforced, see Security.) A new test fails if
   those stale phrases return, and checks that every wiki link resolves.
 - Two overlapping first-account requests could both succeed, and any two overlapping writes to the
   account store could drop one: each read the file, waited on hashing and disk, then wrote its own

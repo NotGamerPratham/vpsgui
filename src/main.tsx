@@ -3,6 +3,11 @@ import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './index.css';
+import { clearLegacyAgentToken } from './api/client';
+
+// Older builds kept the root-equivalent agent token in localStorage. Remove it on every page load, not
+// only when the auth store refreshes, so a route that never signs in (a 404, say) cannot leave it behind.
+clearLegacyAgentToken();
 
 const queryClient = new QueryClient({
   defaultOptions: {

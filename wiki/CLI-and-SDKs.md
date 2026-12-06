@@ -47,8 +47,8 @@ vpsgui create alice                # add a dashboard account; asks for the passw
 `vpsgui create <username> [password]` adds a dashboard account. Leave the password off and it asks
 twice with echo off (a password typed on the command line stays in shell history, and the command
 says so). The first account on a host is its `owner`, later ones default to `admin`, and `--role`
-sets the label (`owner`, `admin`, `devops`, `developer` or `viewer`). The label is not a permission
-level: the agent does not enforce roles, so every account has full access. See [[Authentication]].
+picks the role (`owner`, `admin`, `devops`, `developer` or `viewer`), which the agent enforces: `viewer`
+and `developer` cannot change files, run commands or read secrets. See the table in [[Authentication]].
 
 ## Node.js / TypeScript SDK
 

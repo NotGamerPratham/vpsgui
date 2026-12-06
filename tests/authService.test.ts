@@ -20,6 +20,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('authService.bootstrap', () => {
+  it('sends the agent token with that one request and does not keep it', async () => {
+    const fetchMock = fetchReturning({ user: { id: '1', username: 'admin', role: 'owner' } });
+    vi.stubGlobal('fetch', fetchMock);
+    const stored: Record<string, string> = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => stored[k] ?? null,
+      setItem: (k: string, v: string) => void (stored[k] = v),
+      removeItem: (k: string) => void delete stored[k],
+    });
+
+    const result = await authService.bootstrap('admin', 'a long enough password', '  the-agent-token  ');
+
+    expect(result.user?.username).toBe('admin');
+    const init = fetchMock.mock.calls[0][1];
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer the-agent-token');
+    expect(JSON.parse(String(init.body))).toEqual({ username: 'admin', password: 'a long enough password' });
+    // Nothing was written anywhere a script could read it later.
+    expect(Object.keys(stored)).toEqual([]);
+  });
+
+  it('turns the agent\'s refusal into a message', async () => {
+    vi.stubGlobal('fetch', fetchReturning({ error: 'Creating the first account requires the agent token' }, { status: 401 }));
+    const result = await authService.bootstrap('admin', 'a long enough password', 'wrong');
+    expect(result.error).toMatch(/requires the agent token/);
+  });
+});
+
 describe('authService.status', () => {
   it('reports the account state from the agent', async () => {
     vi.stubGlobal('fetch', fetchReturning({ configured: true, minPasswordLength: 14 }));

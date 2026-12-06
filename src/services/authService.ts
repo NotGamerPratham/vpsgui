@@ -93,13 +93,19 @@ class AuthService {
   }
 
   /**
-   * Create the first account. The agent only permits this while no account
-   * exists and the caller holds the agent token, so the token must already be
-   * saved under Settings before this will work.
+   * Create the first account. The agent only permits this while no account exists and the caller
+   * holds the agent token. The token is sent with this one request and not kept anywhere: it is
+   * root-equivalent, and the session cookie this call sets is all the console needs afterwards.
    */
-  async bootstrap(username: string, password: string): Promise<{ user?: DashboardUser; error?: string }> {
+  async bootstrap(
+    username: string,
+    password: string,
+    agentToken: string,
+  ): Promise<{ user?: DashboardUser; error?: string }> {
     try {
-      const res = await apiClient.post<{ user: DashboardUser }>('/auth/bootstrap', { username, password });
+      const res = await apiClient.post<{ user: DashboardUser }>('/auth/bootstrap', { username, password }, undefined, {
+        Authorization: `Bearer ${agentToken.trim()}`,
+      });
       return { user: res.user };
     } catch (e) {
       return { error: describe(e, 'Could not create the account') };

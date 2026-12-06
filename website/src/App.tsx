@@ -5,6 +5,7 @@ import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
 import ApiPage from '@/pages/api';
 import DocsPage from '@/pages/docs';
+import DownloadPage from '@/pages/download';
 import HomePage from '@/pages/home';
 import NotFoundPage from '@/pages/not-found';
 import SecurityPage from '@/pages/security';
@@ -66,6 +67,7 @@ export function AppShell() {
             <Route path="/" element={<HomePage />} />
             <Route path="/docs" element={<DocsPage />} />
             <Route path="/api" element={<ApiPage />} />
+            <Route path="/download" element={<DownloadPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

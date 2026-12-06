@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Marketing and documentation site for VPSGUI \u2014 the open infrastructure workspace.",
+  "description": "Marketing and documentation site for VPSGUI — the open infrastructure workspace.",
   "scripts": {
     "dev": "vite",
     "prebuild": "node scripts/sync-installer.mjs",
@@ -14,6 +14,7 @@
     "sync:installer": "node scripts/sync-installer.mjs"
   },
   "dependencies": {
+    "@paper-design/shaders-react": "^0.0.84",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "framer-motion": "^11.18.2",

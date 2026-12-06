@@ -32,7 +32,7 @@ export function SshKeysPage() {
       setKeys([]);
       setError(
         e instanceof ApiError && e.status === 401
-          ? 'Unauthorized - set a valid Agent Token under Settings.'
+          ? 'Your session has ended. Sign in again.'
           : `Could not reach the agent: ${e instanceof Error ? e.message : 'unknown error'}`
       );
     }

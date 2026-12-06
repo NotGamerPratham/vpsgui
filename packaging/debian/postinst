@@ -73,7 +73,11 @@ ENVEOF
       ln -sf "${SITE}" "${LINK}"
 
       if nginx -t >/dev/null 2>&1; then
-        if have_systemd; then systemctl reload nginx >/dev/null 2>&1 || true; fi
+        # reload only works on a running nginx. Some images ship nginx installed but stopped and disabled
+        # (GitHub's Ubuntu runners do), and then the console would never come up, so start it.
+        if have_systemd; then
+          systemctl reload nginx >/dev/null 2>&1 || systemctl enable --now nginx >/dev/null 2>&1 || true
+        fi
       else
         echo "vpsgui: WARNING - nginx rejected the vpsgui vhost; disabling it so nginx keeps working." >&2
         rm -f "${LINK}"
@@ -119,8 +123,8 @@ ENVEOF
 
   if [ "${FRESH}" = 1 ]; then
     echo ""
-    echo "vpsgui is installed. Open http://<this-server>/ and paste the agent token under"
-    echo "Settings -> Agent Token. Read it with:"
+    echo "vpsgui is installed. Open http://<this-server>/ and create the first account;"
+    echo "it asks for the agent token once. Read the token with:"
     echo "  sudo cat ${ENV_FILE}"
     echo ""
     echo "The token is a root-equivalent credential. Put the site behind TLS before you sign in"

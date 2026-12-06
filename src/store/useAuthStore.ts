@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { UserProfile, UserRole, OrganizationItem, AuditLogEvent } from '../types/auth';
-import { AGENT_TOKEN_STORAGE_KEY } from '../api/client';
+import { clearLegacyAgentToken } from '../api/client';
 import { authService } from '../services/authService';
+import { resumeTelemetryPolling } from '../services/telemetryPoller';
 
 /**
  * Dashboard session state.
@@ -16,7 +17,8 @@ import { authService } from '../services/authService';
  * what the agent last said, and the agent re-checks on every single request, so
  * tampering with it here buys an attacker a rendered shell and no data.
  *
- * The agent token remains separate and remains root-equivalent.
+ * The agent token remains separate and remains root-equivalent. The console never holds it: it is
+ * typed once to create the first account, and any copy an older console saved is deleted on sight.
  */
 
 interface AuthState {
@@ -36,7 +38,7 @@ interface AuthState {
   refreshSession: () => Promise<void>;
   /** Resolves to an error message, or null on success. */
   login: (username: string, password: string) => Promise<string | null>;
-  bootstrap: (username: string, password: string) => Promise<string | null>;
+  bootstrap: (username: string, password: string, agentToken: string) => Promise<string | null>;
   logout: () => Promise<void>;
   setCurrentOrg: (org: OrganizationItem) => void;
   addAuditLog: (log: Omit<AuditLogEvent, 'id' | 'timestamp'>) => void;
@@ -64,6 +66,9 @@ export const useAuthStore = create<AuthState>((set) => ({
   auditLogs: [],
 
   refreshSession: async () => {
+    // An earlier console kept the root token in localStorage. It is not used any more, so do not leave
+    // it lying around for a script to find.
+    clearLegacyAgentToken();
     try {
       const [status, who] = await Promise.all([
         authService
@@ -100,6 +105,8 @@ export const useAuthStore = create<AuthState>((set) => ({
             }
             : null,
       });
+      // A 401 halts the telemetry poller. A new session is the credential it was waiting for.
+      if (who?.kind === 'session') resumeTelemetryPolling();
     } catch (e) {
       // Agent unreachable. Staying signed out is the safe answer - it re-checks
       // every request anyway, so pretending otherwise would only render pages
@@ -115,8 +122,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     return null;
   },
 
-  bootstrap: async (username, password) => {
-    const { user, error } = await authService.bootstrap(username, password);
+  bootstrap: async (username, password, agentToken) => {
+    const { user, error } = await authService.bootstrap(username, password, agentToken);
     if (error || !user) return error || 'Could not create the account';
     await useAuthStore.getState().refreshSession();
     return null;
@@ -124,13 +131,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     await authService.logout();
-    try {
-      // The agent token grants root-equivalent control of the host. Leaving it
-      // behind means the next person at this browser inherits that access.
-      localStorage.removeItem(AGENT_TOKEN_STORAGE_KEY);
-    } catch (e) {
-      // Storage unavailable; in-memory state is still cleared below.
-    }
+    clearLegacyAgentToken();
     set({ isAuthenticated: false, user: null, checking: false });
   },
 

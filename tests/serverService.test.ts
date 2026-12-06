@@ -71,12 +71,12 @@ describe('serverService.rebootNode', () => {
     expect(result.message).toMatch(/rebooting/i);
   });
 
-  it('reports a 401 as a missing agent token, not as a reboot', async () => {
+  it('reports a 401 as an ended session, not as a reboot', async () => {
     vi.stubGlobal('fetch', fetchReturning({ error: 'Unauthorized' }, { status: 401 }));
 
     const result = await serverService.rebootNode();
     expect(result.success).toBe(false);
-    expect(result.message).toMatch(/agent token/i);
+    expect(result.message).toMatch(/session has ended.*sign in/i);
   });
 });
 

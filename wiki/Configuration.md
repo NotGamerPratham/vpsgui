@@ -51,8 +51,7 @@ AGENT_ENABLE_SHELL=0
 ```
 
 **Rotate the token.** Replace the value of `AGENT_TOKEN` (for example with
-`openssl rand -hex 32`), restart the agent, and paste the new value under
-**Settings → Agent Token**. SDK and CLI profiles that hold the old one must be updated too.
+`openssl rand -hex 32`), restart the agent. SDK and CLI profiles that hold the old one must be updated; the console holds no copy.
 
 ## nginx
 
@@ -82,5 +81,5 @@ root on the same host, which holds the key.
 
 ## Browser side
 
-The console keeps the agent token in `localStorage` under `vpsgui_auth_token`. Dashboard sessions use
-an HttpOnly cookie the page cannot read. See [[Authentication]].
+The console does not keep the agent token; it asks for it once, on the first-run screen. Dashboard sessions
+use an HttpOnly cookie the page cannot read. See [[Authentication]].

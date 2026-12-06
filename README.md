@@ -53,15 +53,15 @@ root password.** Anyone who can reach the agent with that token owns the machine
   network path can capture it.
 - Keep the agent on **loopback** (the default) behind the bundled nginx reverse proxy. Do not expose
   port 46509 to the internet.
-- Put the UI behind a **VPN, firewall, or authenticating proxy** as well. Sign-in is real (see
-  [Dashboard sign-in](#dashboard-sign-in)), but every dashboard account can do what the agent token can:
-  roles are labels, not enforced permissions.
+- Put the UI behind a **VPN, firewall, or authenticating proxy** as well. Sign-in is real and roles are
+  enforced (see [Dashboard sign-in](#dashboard-sign-in)), but `devops`, `admin` and `owner` accounts are
+  root-equivalent.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the full model and the hardening knobs.
 
 ### Dashboard sign-in
 
-The sign-in screen is real authentication. It decides who may open the console; it does not limit what a signed-in account can do (see the note on roles below).
+The sign-in screen is real authentication. It decides who may open the console, and the account's role decides what the agent will let it do (see Roles below).
 
 - Accounts live in `/opt/vpsgui/agent/users.db` - a `0600` JSON file. Passwords
   are hashed with **scrypt** (N=16384, r=8, per-user random salt) and compared in
@@ -87,10 +87,22 @@ curl -X POST http://127.0.0.1:46509/api/v1/auth/bootstrap   -H "Authorization: B
 The agent token keeps working alongside this for the SDKs and scripts, and it
 remains root-equivalent - dashboard accounts do not replace it or reduce it.
 
-**Roles are labels.** An account can be marked `owner`, `admin`, `devops`, `developer` or `viewer`, and the
-console shows it, but the agent does not check a role before acting. Every signed-in account can use the shell
-and the file manager, the same as the token, so treat each account as a root login. Add more with
-`vpsgui create <username>` (see [Command line](#command-line)).
+**Roles.** Every account has a role, and the agent checks it on every request:
+
+| Role | May | Root-equivalent |
+|---|---|---|
+| `viewer` | Read monitoring and inventory data: telemetry, processes, service, container, image and package lists, nodes, storage and network information, reverse-proxy rules, detected databases, the catalog, deployments and backup names, jobs, workflows, health, topology. | No |
+| `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
+| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages; and read the firewall, host accounts, SSH keys and audit log. | **Yes** |
+| `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
+
+Writing files or installing packages is enough to take over the host, so `devops`, `admin` and `owner` are
+root-equivalent; `viewer` and `developer` cannot change a file, install anything, run a command or read a
+secret. Anything the table does not name needs `admin` or `owner`, so a new endpoint is closed to the lower
+roles until someone classifies it. The agent token is not a role and can do everything.
+
+Add accounts with `vpsgui create <username> --role <role>` (see [Command line](#command-line)). The console
+does not keep the agent token: after sign-in it uses the HttpOnly session cookie only.
 
 ---
 
@@ -137,8 +149,9 @@ curl -fsSLO https://raw.githubusercontent.com/NotGamerPratham/vpsgui/main/agent/
 less install.sh && sudo bash install.sh
 ```
 
-The installer prints an agent token on completion. Paste it into the web UI under
-**Settings → Agent Token**; without it every privileged endpoint returns `401`.
+The installer prints an agent token on completion. Open the console and create the first account: the page
+asks for that token once, sends it with that one request, and does not keep it. The `vpsgui` command and the
+SDKs use the token too; without it every privileged endpoint returns `401`.
 
 ---
 
@@ -266,9 +279,8 @@ vpsgui create alice
 
 It asks for the password twice with echo off. `vpsgui create alice <password>` also works for a quick
 one, but a password typed on the command line stays in your shell history, so the command says so.
-The first account on a host becomes its owner and later ones default to `admin` (`--role` sets a
-different label). Roles are labels the agent does not enforce, so every account has full access. It
-needs the agent token, which a signed-in `vpsgui` already has.
+The first account on a host becomes its owner and later ones default to `admin`; `--role` picks another
+(see [Roles](#dashboard-sign-in)). It needs the agent token, which a signed-in `vpsgui` already has.
 
 Several hosts are several profiles; `--profile` works on every command. In CI, set
 `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` instead of logging in - they take precedence over any
@@ -287,7 +299,7 @@ saved profile, so nothing touches the disk.
 | `vpsgui ps` | Docker containers. |
 | `vpsgui ls [path]` | List a directory on the host. |
 | `vpsgui exec <command>` | Run a shell command on the host. Exits non-zero when the command does. |
-| `vpsgui create <username> [password]` | Create a dashboard account. `--role` sets a label (not enforced). |
+| `vpsgui create <username> [password]` | Create a dashboard account. `--role` sets what it may do. |
 
 Every command takes `--profile <name>`. Output is plain text when piped, colour only on a terminal, and
 `NO_COLOR` is respected.
@@ -420,8 +432,8 @@ What has and has not been run, so nothing here is read as more than it is:
   downloads a release, so installing with it needs one. The signed apt and dnf repositories are not
   published until a signing key is configured. The package smoke test is currently failing on GitHub's
   runners (nginx does not answer on port 80 there); it has not been root-caused.
-- **`vpsgui create`.** Both CLIs were run against a real agent and the new account signed in. Account roles
-  are labels the agent does not enforce.
+- **`vpsgui create` and roles.** Both CLIs were run against a real agent and the new account signed in. The
+  agent enforces roles on every route (a test runs the whole role-by-route table against a real agent).
 - **Terminal app.** Tested against an in-process SSH server and once against a real OpenSSH 10.2 server on
   Windows. Not yet run on Android or iOS, and its CI workflow has not run yet.
 

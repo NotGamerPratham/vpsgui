@@ -22,7 +22,7 @@ export const faqs: FaqItem[] = [
     id: 'create-user',
     question: 'How do I add another dashboard user?',
     answer:
-      'Run vpsgui create <username> from a machine where you have run vpsgui login. It asks for the password twice with echo off. A password given on the command line works but stays in your shell history. Every account can do what the agent token can, because roles are labels the agent does not enforce.',
+      'Run vpsgui create <username> from a machine where you have run vpsgui login. It asks for the password twice with echo off. A password given on the command line works but stays in your shell history. Pick the least role that does the job with --role: the agent enforces it, but devops, admin and owner can take over the host.',
   },
   {
     id: 'hosted',
@@ -40,7 +40,7 @@ export const faqs: FaqItem[] = [
     id: 'auth',
     question: 'Does it have user accounts, roles or permissions?',
     answer:
-      'Accounts, yes; permissions, no, and that distinction matters before you expose it. Sign-in is real: passwords are scrypt-hashed, the session is an HttpOnly cookie, and repeated failures lock the client out. Create more accounts with `vpsgui create <username>`. But the agent does not enforce roles: they are labels, and every signed-in account can use the shell and the file manager, the same as the token. Treat each account as a root login, and keep a VPN, firewall rule or authenticating reverse proxy in front of the console as well.',
+      'Accounts and roles, yes; fine-grained permissions, no. Sign-in is real: passwords are scrypt-hashed, the session is an HttpOnly cookie, and repeated failures lock the client out. Create more accounts with `vpsgui create <username>`. The agent enforces five roles on every request: `viewer` reads monitoring data, `developer` adds file reads and container control, and `devops`, `admin` and `owner` can write files and install packages, so those three are root-equivalent. Only `admin` and `owner` get the shell and the secret store. Keep a VPN, firewall rule or authenticating reverse proxy in front of the console as well.',
   },
   {
     id: 'distros',

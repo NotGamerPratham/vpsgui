@@ -27,7 +27,9 @@ curl -s http://127.0.0.1:46509/api/v1/health  # does it answer, bypassing nginx?
 
 | Symptom | Cause and fix |
 |---|---|
-| Every call returns `401` | No or wrong token. Paste the value from `agent.env` under **Settings → Agent Token**. |
+| Every call returns `401` in the console | Your session ended (they last 12 hours and end when the agent restarts). Sign in again. |
+| Every call returns `401` from the CLI or an SDK | No or wrong token. Re-read `agent.env` and run `vpsgui login` again (CLI), or pass the new token to your SDK client. If `VPSGUI_AGENT_TOKEN` or `VPSGUI_API_URL` is set in your environment it wins over the saved profile (and `vpsgui login` uses it without asking), so correct or unset it first. |
+| A call returns `403` "Your role (...) cannot do this" | The account's role lacks that permission. See the table in [[Authentication]]. |
 | Every call returns `429` | Ten failed attempts locked your address for five minutes. Wait, or restart the agent. |
 | Console loads but every API call is `502` | nginx cannot reach the agent. Check the agent is up. On SELinux hosts: `sudo setsebool -P httpd_can_network_connect 1`, and look at `ausearch -m avc -ts recent`. |
 | `http://<ip>/` shows the nginx welcome page | Another site owns `default_server`. Set `server_name` in the vpsgui vhost. |

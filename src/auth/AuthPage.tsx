@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, Loader2, Server, ShieldCheck } from 'lucide-re
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { isInsecureConnection } from '../lib/connection';
 import { useAuthStore } from '../store/useAuthStore';
 
 interface AuthPageProps {
@@ -29,6 +30,9 @@ export function AuthPage({ mode = 'login' }: AuthPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  // The root-equivalent agent token, typed for the one request that creates the first account. It is
+  // held in this component's state only, never saved, and cleared as soon as the request returns.
+  const [agentToken, setAgentToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -55,11 +59,16 @@ export function AuthPage({ mode = 'login' }: AuthPageProps) {
       setError('The two passwords do not match.');
       return;
     }
+    if (setupMode && !agentToken.trim()) {
+      setError('Enter the agent token to create the first account.');
+      return;
+    }
 
     setBusy(true);
     setError(null);
-    const message = setupMode ? await bootstrap(name, password) : await login(name, password);
+    const message = setupMode ? await bootstrap(name, password, agentToken) : await login(name, password);
     setBusy(false);
+    setAgentToken('');
 
     if (message) {
       setError(message);
@@ -113,12 +122,28 @@ export function AuthPage({ mode = 'login' }: AuthPageProps) {
           </div>
         )}
 
+        {isInsecureConnection(window.location) && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-400"
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            <span>
+              This page is served over plain HTTP, so your password, session and the agent token (root-equivalent)
+              can be read by anyone on the network between you and the server. Put it behind HTTPS before signing in from
+              another machine:{' '}
+              <span className="font-mono">sudo certbot --nginx -d your-domain</span>
+            </span>
+          </div>
+        )}
+
         {setupMode && !agentOutdated && (
           <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 mt-0.5" />
             <span>
-              No account exists on this host yet. Creating the first one requires the agent token to
-              already be saved, so only whoever installed the agent can do this.
+              No account exists on this host yet. Creating the first one needs the agent token, so
+              only whoever installed the agent can do this. The token is sent once and is not saved
+              in this browser.
             </span>
           </div>
         )}
@@ -176,6 +201,27 @@ export function AuthPage({ mode = 'login' }: AuthPageProps) {
                 className="text-xs"
                 required
               />
+            </div>
+          )}
+
+          {setupMode && (
+            <div className="space-y-1.5">
+              <label htmlFor="vpsgui-agent-token" className="text-xs font-semibold text-foreground">
+                Agent token
+              </label>
+              <Input
+                id="vpsgui-agent-token"
+                type="password"
+                value={agentToken}
+                onChange={(e) => setAgentToken(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                className="text-xs font-mono"
+                required
+              />
+              <p className="text-[11px] text-muted-foreground">
+                On the server: <span className="font-mono">sudo cat /opt/vpsgui/agent/agent.env</span>
+              </p>
             </div>
           )}
 

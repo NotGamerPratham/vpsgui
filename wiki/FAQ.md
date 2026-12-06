@@ -69,7 +69,7 @@ Put it behind HTTPS and a VPN or authenticating proxy. Full model: [[Security Mo
 with echo off. See [[Authentication]].
 
 **Does it have roles, MFA or SSO?**
-No: roles are labels the agent does not enforce, and there is no MFA or SSO. Put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access) or a VPN in front.
+Roles, yes: five of them, enforced by the agent on every request (see [[Authentication]]). MFA and SSO, no: put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access) or a VPN in front.
 
 **Can I turn off the web terminal?**
 Yes: `AGENT_ENABLE_SHELL=0`, then restart the agent. See [[Configuration]].
@@ -85,7 +85,7 @@ Not a public issue, and not `security@vpsgui.dev`, which has no DNS and bounces.
 ## Operating
 
 **How do I sign in the first time?**
-Paste the agent token under Settings, then create the first dashboard account. See
+Open the console and create the first dashboard account; the page asks for the agent token once and does not keep it. See
 [[Getting Started|Getting-Started]].
 
 **I upgraded and was signed out.**

@@ -21,12 +21,12 @@ export interface TelemetryResult {
 function classify(e: unknown): { kind: 'auth' | 'network'; message: string } {
   if (e instanceof ApiError) {
     if (e.status === 401 || e.status === 403) {
-      return { kind: 'auth', message: 'Unauthorized - set a valid Agent Token under Settings.' };
+      return { kind: 'auth', message: 'Your session has ended. Sign in again.' };
     }
     if (e.status === 429) {
       return {
         kind: 'auth',
-        message: 'The agent is rate-limiting this client after repeated failed authentication. Fix the Agent Token, then wait a few minutes.',
+        message: 'The agent is rate-limiting this client after repeated failed authentication. Check the credentials, then wait a few minutes.',
       };
     }
     return { kind: 'network', message: e.message };

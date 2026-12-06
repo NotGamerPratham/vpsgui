@@ -236,13 +236,16 @@ RestartSec=3s
 # Hardening. The agent still runs as root, but these limit what a compromise can reach.
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectHome=read-only
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
+# Deliberately NOT set: ProtectHome and RestrictSUIDSGID. The agent exists to edit files under /home and
+# /root and to install packages. ProtectHome=read-only made every write there fail with a read-only
+# filesystem error, and RestrictSUIDSGID stops dpkg setting the setuid bit on sudo, passwd, mount and the
+# like, which fails a package install partway and can leave dpkg half-configured. Neither adds real
+# protection to a service that is root and runs arbitrary commands by design.
 
 [Install]
 WantedBy=multi-user.target
@@ -369,7 +372,7 @@ fi
 echo ""
 echo "VPSGUI Agent v${AGENT_VERSION} installed and verified serving on 127.0.0.1:46509 (${PROCESS_MANAGER})."
 echo ""
-echo "Agent Token (paste into the VPSGUI web UI under Settings -> Agent Token):"
+echo "Agent Token (the console asks for it once, to create the first account):"
 echo "  ${AGENT_TOKEN}"
 echo ""
 echo "Configuration: ${ENV_FILE}"

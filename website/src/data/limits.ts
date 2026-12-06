@@ -10,9 +10,9 @@ export const limits: Array<{ claim: string; detail: string }> = [
       'There is no VPSGUI cloud and no account. You clone the repository onto your own server and run it, and the only thing that talks to your machine is the agent you installed on it.',
   },
   {
-    claim: 'Its accounts are logins, not permission levels.',
+    claim: 'Its permissions are five coarse roles.',
     detail:
-      'Sign-in is real (scrypt-hashed passwords, an HttpOnly session, lockout), but the agent does not enforce roles. Every account can use the shell and the file manager, the same as the agent token. Put a VPN or authenticating proxy in front as well.',
+      'Sign-in is real (scrypt-hashed passwords, an HttpOnly session, lockout) and the agent enforces roles, but only viewer and developer are limited: devops, admin and owner can write files and install packages, which is enough to take over the host. Put a VPN or authenticating proxy in front as well.',
   },
   {
     claim: 'It is not a monitoring stack.',

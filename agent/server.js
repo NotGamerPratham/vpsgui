@@ -34,13 +34,14 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
-const AGENT_VERSION = '1.8.0';
+const AGENT_VERSION = '1.9.0';
 
 const PORT = Number.parseInt(process.env.PORT || '46509', 10);
 // Bind to loopback by default. The agent grants root-equivalent control of the host, so it must not
 // be reachable from the network unless an operator explicitly opts in and fronts it with TLS.
 const HOST = process.env.AGENT_HOST || '127.0.0.1';
-const TOKEN_FILE = path.join(__dirname, '.agent-token');
+// AGENT_TOKEN_FILE moves the persisted token (the tests use a temp file).
+const TOKEN_FILE = process.env.AGENT_TOKEN_FILE || path.join(__dirname, '.agent-token');
 
 const SHELL_ENABLED = process.env.AGENT_ENABLE_SHELL !== '0';
 const ALLOW_SENSITIVE_FILES = process.env.AGENT_ALLOW_SENSITIVE_FILES === '1';
@@ -72,6 +73,8 @@ const CORS_ORIGINS = (process.env.AGENT_ALLOWED_ORIGINS || '')
 // Shared-secret bearer token gating every privileged endpoint. Read from AGENT_TOKEN if set (e.g. by
 // install.sh), otherwise generated once and persisted 0600 so it survives restarts. Paste this value
 // into the VPSGUI web UI under Settings -> Agent Token.
+// Where the token came from, so the start-up log can say so without repeating a secret.
+let tokenSource = 'generated';
 function getOrCreateAgentToken()
 {
   const fromEnv = (process.env.AGENT_TOKEN || '').trim();
@@ -80,12 +83,16 @@ function getOrCreateAgentToken()
       console.error('[VPSGUI Agent] AGENT_TOKEN is shorter than 16 characters. Refusing to start with a weak token.');
       process.exit(1);
     }
+    tokenSource = 'environment';
     return fromEnv;
   }
   try {
     if (fs.existsSync(TOKEN_FILE)) {
       const existing = fs.readFileSync(TOKEN_FILE, 'utf-8').trim();
-      if (existing.length >= 16) return existing;
+      if (existing.length >= 16) {
+        tokenSource = 'file';
+        return existing;
+      }
     }
   } catch (e) {
     console.warn('[VPSGUI Agent] Could not read token file:', e.message);
@@ -118,16 +125,30 @@ const authFailures = new Map(); // ip -> { count, lockedUntil }
  * that is the one our own nginx appended from the real peer. Leftmost entries are client-supplied
  * and trivially forged, which would let an attacker evade the lockout or lock out a third party.
  */
+// The bundled nginx sits on loopback and appends the real client address to X-Forwarded-For, so for a
+// request that arrives from loopback the LAST hop is the address nginx saw. Set AGENT_TRUST_PROXY=0 when
+// nothing trustworthy is in front of the agent (it is reached directly, or through a proxy you do not
+// control): then every loopback caller is one client and the header is ignored.
+const TRUST_PROXY = !/^(0|false|no|off)$/i.test((process.env.AGENT_TRUST_PROXY || '1').trim());
+// Claimed client addresses the failure table will hold before further unseen ones share the peer's own
+// bucket. A local process (or the Vite dev proxy) can put anything in X-Forwarded-For; without this a
+// loop that rotates the value never reaches the lockout. Past the cap the rotation stops paying: new
+// values land in the loopback bucket, which locks after the usual ten failures.
+const MAX_TRACKED_CLAIMS = 50;
+
 function clientIp(req)
 {
   const peer = req.socket.remoteAddress || 'unknown';
   const isLoopback = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
-  if (!isLoopback) return peer;
+  if (!isLoopback || !TRUST_PROXY) return peer;
 
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
     const hops = forwarded.split(',').map((h) => h.trim()).filter(Boolean);
-    if (hops.length > 0) return hops[hops.length - 1];
+    if (hops.length > 0) {
+      const claimed = hops[hops.length - 1];
+      if (authFailures.has(claimed) || authFailures.size < MAX_TRACKED_CLAIMS) return claimed;
+    }
   }
   return peer;
 }
@@ -232,6 +253,89 @@ async function verifyPassword(password, stored)
 
 // The roles a dashboard account can hold. The console reads the same list.
 const ACCOUNT_ROLES = ['owner', 'admin', 'devops', 'developer', 'viewer'];
+
+// What each role may do. The agent token is not a role: it is the unrestricted credential the CLI and
+// SDKs use, and it can do everything. A dashboard SESSION is checked against this table on every request.
+//
+//   read         monitoring reads: telemetry, lists, health, topology
+//   files:read   list, read and download files under the file roots
+//   docker       start, stop, restart and remove containers; pull and remove images; deployments
+//   files:write  write, upload, create, rename and delete files
+//   operate      services, firewall, reverse-proxy rules, backups, package installs
+//   secrets      the encrypted secret store
+//   shell        run commands on the host
+//   admin        everything else: a route nobody has classified is admin-only until someone does
+//
+// Writing files, installing packages and driving the firewall are each enough to take over the host,
+// so devops, admin and owner are root-equivalent. viewer and developer are not: neither can change a
+// file, install anything, run a command or read a secret. An unknown role string has no permissions.
+const ROLE_PERMISSIONS = {
+  viewer: ['read'],
+  developer: ['read', 'files:read', 'docker'],
+  devops: ['read', 'files:read', 'docker', 'files:write', 'operate'],
+  admin: ['read', 'files:read', 'docker', 'files:write', 'operate', 'secrets', 'shell', 'admin'],
+  owner: ['read', 'files:read', 'docker', 'files:write', 'operate', 'secrets', 'shell', 'admin'],
+};
+
+const ROUTE_PERMISSIONS = new Map();
+(function classifyRoutes()
+{
+  const add = (permission, routes) => routes.forEach((r) => ROUTE_PERMISSIONS.set(r, permission));
+  add('read', [
+    'GET /api/v1/system/telemetry', 'GET /api/v1/system/processes', 'GET /api/v1/system/packages',
+    'GET /api/v1/system/services', 'GET /api/v1/docker/containers', 'GET /api/v1/docker/images',
+    'GET /api/v1/node', 'GET /api/v1/nodes', 'GET /api/v1/storage/partitions',
+    'GET /api/v1/network/ip-info', 'GET /api/v1/network/interfaces', 'GET /api/v1/proxy/rules', 'GET /api/v1/databases',
+    'GET /api/v1/catalog', 'GET /api/v1/health/matrix', 'GET /api/v1/topology', 'GET /api/v1/queue/jobs',
+    'GET /api/v1/automation/workflows', 'GET /api/v1/agent/info', 'GET /api/v1/deployments',
+    'GET /api/v1/backups',
+  ]);
+  add('files:read', [
+    'GET /api/v1/files', 'GET /api/v1/file-manager/list', 'GET /api/v1/files/read', 'GET /api/v1/files/download',
+  ]);
+  add('docker', [
+    'POST /api/v1/docker/containers/action', 'POST /api/v1/docker/images/action',
+  ]);
+  add('files:write', [
+    'POST /api/v1/files/write', 'POST /api/v1/files/upload', 'POST /api/v1/files/mkdir',
+    'POST /api/v1/files/delete', 'POST /api/v1/files/delete-many', 'POST /api/v1/files/rename',
+  ]);
+  add('operate', [
+    // A deployment pull runs git in a discovered checkout, and a hook there runs as the agent's user.
+    'POST /api/v1/deployments/pull',
+    'POST /api/v1/system/services/action', 'POST /api/v1/system/packages/install',
+    'POST /api/v1/security/firewall/action', 'POST /api/v1/proxy/rules',
+    'POST /api/v1/backups/create', 'POST /api/v1/backups/delete', 'POST /api/v1/backups/restore',
+    'POST /api/v1/backups/upload', 'GET /api/v1/backups/download',
+    // Who has accounts and keys on the host, and its login and sudo history: not monitoring data.
+    'GET /api/v1/security/firewall', 'GET /api/v1/security/ssh-keys', 'GET /api/v1/users',
+    'GET /api/v1/security/audit-logs',
+  ]);
+  add('secrets', [
+    'GET /api/v1/security/secrets', 'POST /api/v1/security/secrets',
+    'POST /api/v1/security/secrets/delete', 'POST /api/v1/security/secrets/reveal',
+  ]);
+  add('shell', ['POST /api/v1/terminal/exec']);
+})();
+
+/** The permission a request needs. Anything not classified above needs 'admin'. */
+function requiredPermission(method, pathname)
+{
+  if (method === 'GET' && pathname.startsWith('/api/v1/topology/node/')) return 'read';
+  return ROUTE_PERMISSIONS.get(`${method} ${pathname}`) || 'admin';
+}
+
+function roleAllows(role, permission)
+{
+  const granted = Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS, role) ? ROLE_PERMISSIONS[role] : null;
+  return Array.isArray(granted) && granted.includes(permission);
+}
+
+/** The request's media type, lower-cased and without parameters ("application/json; charset=utf-8"). */
+function mediaType(req)
+{
+  return String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+}
 
 // Serialises read-modify-write cycles on the account store. A cycle reads the file, waits (hashing,
 // disk) and writes it back, so two overlapping requests would each start from the same snapshot and
@@ -478,13 +582,17 @@ setInterval(() =>
 
 async function run(file, args, opts = {})
 {
-  const { stdout } = await execFileAsync(file, args, {
+  const pending = execFileAsync(file, args, {
     encoding: 'utf-8',
     timeout: opts.timeout || EXEC_TIMEOUT_MS,
     maxBuffer: opts.maxBuffer || MAX_EXEC_BUFFER_BYTES,
     windowsHide: true,
     ...(opts.env ? { env: opts.env } : {}),
   });
+  // Nothing the agent runs is meant to read a keyboard. An open stdin pipe lets a program that asks a
+  // question (a package prompt, a pager) wait for an answer nobody can give until the timeout.
+  if (pending.child && pending.child.stdin) pending.child.stdin.end();
+  const { stdout } = await pending;
   return stdout;
 }
 
@@ -958,8 +1066,23 @@ const SENSITIVE_PATTERNS = [
   /(^|[\\/])users\.db$/i,
 ];
 
+// Never served, even with AGENT_ALLOW_SENSITIVE_FILES=1: whoever reads the agent token owns the host,
+// and a developer session must not be able to turn a file read into a root-equivalent bearer token.
+// That is the token file wherever AGENT_TOKEN_FILE puts it, agent.env, and a process's environment and
+// command line under /proc, which carry an AGENT_TOKEN passed in the environment.
+const PROC_SECRET = /^\/proc\/[^/]+\/(environ|cmdline|mem|maps|fd|task)(\/|$)/;
+
+function isAlwaysBlocked(resolved)
+{
+  const fold = (value) => (os.platform() === 'win32' ? value.toLowerCase() : value);
+  if (fold(path.resolve(resolved)) === fold(path.resolve(TOKEN_FILE))) return true;
+  if (/(^|[\\/])agent\.env$/i.test(resolved)) return true; // where the packaged install keeps AGENT_TOKEN
+  return PROC_SECRET.test(resolved.split(path.sep).join('/'));
+}
+
 function isSensitivePath(resolved)
 {
+  if (isAlwaysBlocked(resolved)) return true;
   if (ALLOW_SENSITIVE_FILES) return false;
   return SENSITIVE_PATTERNS.some((re) => re.test(resolved));
 }
@@ -972,7 +1095,7 @@ function isSensitivePath(resolved)
  * exists so the UI can say so before the write, not to block it.
  */
 const SYSTEM_PREFIXES = os.platform() === 'win32'
-  ? [process.env.SystemRoot || 'C:\Windows', 'C:\Program Files', 'C:\Program Files (x86)']
+  ? [process.env.SystemRoot || 'C:\\Windows', 'C:\\Program Files', 'C:\\Program Files (x86)']
   : ['/bin', '/boot', '/dev', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/proc', '/run',
     '/sbin', '/sys', '/usr', '/var/lib', '/var/log'];
 
@@ -3538,6 +3661,16 @@ function parseJsonBody(req, limit = MAX_JSON_BODY_BYTES)
 {
   return new Promise((resolve) =>
   {
+    // A body must say it is JSON. A browser can send text/plain (or a form encoding) cross-origin with
+    // no preflight, so a body parsed as JSON whatever its Content-Type is how a page on another port
+    // of the same host could drive this API with the operator's cookie. application/json is not
+    // CORS-safelisted, so a browser must preflight it, and the agent refuses that preflight.
+    const hasBody = Number(req.headers['content-length'] || 0) > 0 || Boolean(req.headers['transfer-encoding']);
+    if (hasBody && mediaType(req) !== 'application/json') {
+      resolve({ error: 'Content-Type must be application/json', status: 415 });
+      req.resume();
+      return;
+    }
     let size = 0;
     const chunks = [];
     let settled = false;
@@ -3597,6 +3730,18 @@ function sendJson(res, status, payload)
   res.end(JSON.stringify(payload));
 }
 
+/** Split a Host header into hostname (no brackets, lower-case) and port ('' when absent). */
+function hostOf(host)
+{
+  const value = String(host).toLowerCase();
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return { hostname: value.slice(1, end), port: value.slice(end + 2) };
+  }
+  const colon = value.lastIndexOf(':');
+  return colon === -1 ? { hostname: value, port: '' } : { hostname: value.slice(0, colon), port: value.slice(colon + 1) };
+}
+
 function applyCors(req, res)
 {
   const origin = req.headers.origin;
@@ -3606,18 +3751,19 @@ function applyCors(req, res)
   // bare Origin as cross-origin therefore rejected every write from the app's own page while all
   // reads succeeded. Compare against the Host the request arrived on before deciding.
   //
-  // Compare HOSTNAMES, not host:port. Behind a reverse proxy the two ports need not agree: nginx's
-  // `$host` drops the port while the browser's Origin keeps it, so a deployment on any non-default
-  // port would otherwise 403 every write. The bearer token remains the actual access control here;
-  // set AGENT_ALLOWED_ORIGINS if you need strict per-origin matching.
+  // Same origin means the same host AND port. Another web app on a different port of this hostname is
+  // a different origin, but SameSite=Strict calls it the same SITE and would send it the session
+  // cookie, so comparing hostnames alone let that app drive this API. The bundled nginx forwards
+  // `Host $http_host`, which keeps the port, so an exact match works behind it. If a proxy drops the
+  // port (Host has none), fall back to hostnames: the best a portless Host can say. Either way
+  // JSON-only bodies (see parseJsonBody) and the session check still apply.
   const host = req.headers.host;
   if (host) {
     try {
-      const originHost = new URL(origin).hostname;
-      // `host` may or may not carry a port; strip it, handling bracketed IPv6 literals.
-      const bare = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0];
-      const hostname = bare.replace(/^\[|\]$/g, '');
-      if (originHost && originHost === hostname) return true;
+      const parsed = new URL(origin);
+      const sameHost = parsed.hostname.replace(/^\[|\]$/g, '') === hostOf(host).hostname;
+      const hostPort = hostOf(host).port;
+      if (sameHost && (hostPort === '' || parsed.port === hostPort)) return true;
     } catch (e) {
       // Malformed Origin header; fall through to the allowlist check.
     }
@@ -3900,46 +4046,69 @@ async function handleRequest(req, res)
       return;
     }
 
-    const users = await readUsers();
-    const index = users.findIndex((u) => u.id === who.user.userId);
-    if (index < 0) {
-      sendJson(res, 401, { error: 'Account no longer exists' });
-      return;
-    }
-
     const current = String(parsed.body?.currentPassword ?? '');
     const next = parsed.body?.newPassword;
-    if (!(await verifyPassword(current, users[index].passwordHash))) {
-      recordAuthFailure(ip);
-      sendJson(res, 401, { error: 'Current password is incorrect' });
+
+    // Read, verify, hash and write under the same lock account creation uses. Without it, a password
+    // change that overlapped a create (or another change) wrote back a stale copy of the store and
+    // silently dropped the other write.
+    const outcome = await withUsersLock(async () => {
+      const users = await readUsers();
+      const index = users.findIndex((u) => u.id === who.user.userId);
+      if (index < 0) return { status: 401, error: 'Account no longer exists' };
+      if (!(await verifyPassword(current, users[index].passwordHash))) {
+        return { status: 401, error: 'Current password is incorrect', failed: true };
+      }
+      const invalid = validateCredentials(users[index].username, next);
+      if (invalid) return { status: 400, error: invalid };
+      users[index].passwordHash = await hashPassword(next);
+      users[index].updatedAt = new Date().toISOString();
+      await writeUsers(users);
+      return { user: users[index] };
+    });
+    if (outcome.error) {
+      if (outcome.failed) recordAuthFailure(ip);
+      sendJson(res, outcome.status, { error: outcome.error });
       return;
     }
-    const invalid = validateCredentials(users[index].username, next);
-    if (invalid) {
-      sendJson(res, 400, { error: invalid });
-      return;
-    }
-
-    users[index].passwordHash = await hashPassword(next);
-    users[index].updatedAt = new Date().toISOString();
-    await writeUsers(users);
-
     // Every other session for this account dies with the old password; the
     // caller gets a fresh one so they are not signed out of the tab they are in.
-    destroySessionsForUser(users[index].id);
-    const token = createSession(users[index]);
+    destroySessionsForUser(outcome.user.id);
+    const token = createSession(outcome.user);
     setSessionCookie(res, req, token);
     authFailures.delete(ip);
     sendJson(res, 200, { success: true });
     return;
   }
 
-  if (!isAuthorized(req)) {
+  const who = authenticateRequest(req);
+  if (!who) {
     recordAuthFailure(ip);
     sendJson(res, 401, { error: 'Unauthorized: missing or invalid agent token' });
     return;
   }
   authFailures.delete(ip);
+
+  if (who.kind === 'session') {
+    // A cookie rides along on requests a page makes without asking; a bearer token does not. So a
+    // state-changing request on a cookie must be one a browser cannot forge cross-origin: JSON or raw
+    // bytes, both of which need a preflight that is refused.
+    if (method !== 'GET' && method !== 'HEAD') {
+      const type = mediaType(req);
+      if (type !== 'application/json' && type !== 'application/octet-stream') {
+        sendJson(res, 415, { error: 'Content-Type must be application/json' });
+        return;
+      }
+    }
+    const permission = requiredPermission(method, pathname);
+    if (!roleAllows(who.user.role, permission)) {
+      sendJson(res, 403, {
+        error: `Your role (${who.user.role}) cannot do this. It needs the "${permission}" permission.`,
+        permission,
+      });
+      return;
+    }
+  }
 
   // ---- Read-only system state ----
   if (method === 'GET' && pathname === '/api/v1/system/telemetry') {
@@ -4695,9 +4864,20 @@ async function handleRequest(req, res)
       return;
     }
     try {
-      const output = await run('apt-get', ['install', '-y', '--no-install-recommends', '--', packageName], {
-        timeout: INSTALL_TIMEOUT_MS,
-      });
+      // No prompts: debconf and dpkg configuration-file questions would otherwise wait out the whole
+      // timeout. Keep the operator's existing config files on a conflict, as an unattended upgrade does.
+      const output = await run(
+        'apt-get',
+        [
+          'install', '-y', '--no-install-recommends',
+          '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold',
+          '--', packageName,
+        ],
+        {
+          timeout: INSTALL_TIMEOUT_MS,
+          env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive', NEEDRESTART_MODE: 'a', APT_LISTCHANGES_FRONTEND: 'none' },
+        },
+      );
       sendJson(res, 200, { success: true, output: output.trim() });
     } catch (e) {
       sendJson(res, 200, { success: false, output: execErrorPayload(e) });
@@ -4802,8 +4982,13 @@ server.listen(PORT, HOST, () =>
   if (HOST === '0.0.0.0' || HOST === '::') {
     console.warn('[VPSGUI Agent Server] WARNING: bound to all interfaces. Front this with TLS and a firewall.');
   }
-  if (!process.env.AGENT_TOKEN) {
-    console.log(`[VPSGUI Agent Server] Agent token (paste into web UI -> Settings -> Agent Token): ${AGENT_TOKEN}`);
+  // The token is root-equivalent and service logs are often readable by a wider group or shipped to a
+  // collector, so it is printed only the one time it is created, and never on a restart.
+  if (tokenSource === 'generated') {
+    console.log(`[VPSGUI Agent Server] Generated a new agent token. It is shown once: ${AGENT_TOKEN}`);
+    console.log(`[VPSGUI Agent Server] It is saved to ${TOKEN_FILE} (mode 0600) and will not be printed again.`);
+  } else if (tokenSource === 'file') {
+    console.log(`[VPSGUI Agent Server] Agent token read from ${TOKEN_FILE}.`);
   } else {
     console.log('[VPSGUI Agent Server] Using AGENT_TOKEN from the environment.');
   }

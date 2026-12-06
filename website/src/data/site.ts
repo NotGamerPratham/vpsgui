@@ -66,6 +66,7 @@ export const navLinks: NavLink[] = [
   { label: 'Docs', href: '/docs' },
   { label: 'API', href: '/api' },
   { label: 'SDKs', href: '/#sdks' },
+  { label: 'Download', href: '/download' },
   { label: 'Security', href: '/security' },
 ];
 
@@ -76,6 +77,7 @@ export const footerSections: Array<{ title: string; links: NavLink[] }> = [
       { label: 'Features', href: '/#features' },
       { label: 'Documentation', href: '/docs' },
       { label: 'API reference', href: '/api' },
+      { label: 'Download', href: '/download' },
       { label: 'Security model', href: '/security' },
     ],
   },

@@ -6,12 +6,12 @@ VPSGUI has **two credentials**, and they are not interchangeable.
 |---|---|---|
 | What it is | One shared bearer secret in `agent.env` | A username and password per person |
 | Where it lives | `/opt/vpsgui/agent/agent.env` (`0600`) | `/opt/vpsgui/agent/users.db` (`0600`) |
-| In the browser | `localStorage`, key `vpsgui_auth_token` (set under Settings) | HttpOnly, SameSite=Strict session cookie the page cannot read |
+| In the browser | **Not stored.** Typed once, to create the first account | HttpOnly, SameSite=Strict session cookie the page cannot read |
 | Reach | Authorises **every** API call, including `/terminal/exec` (arbitrary shell as the agent user) | Signs a person in to the console |
-| Used by | The console, the CLI, the SDKs, scripts | People in a browser |
+| Used by | The CLI, the SDKs, scripts, and the one request that creates the first account | People in a browser |
 
-**The token is root-equivalent. A dashboard account does not replace it or reduce it.** The console
-sends the token with each API request; the account is what gates the sign-in screen.
+**The token is root-equivalent. A dashboard account does not replace it or reduce it.** The console does
+not hold it: after sign-in it uses the session cookie, and the agent applies the account's role.
 
 ## How dashboard sign-in works
 
@@ -55,11 +55,24 @@ vpsgui create alice
 
 It asks for the password twice with echo off. `vpsgui create alice <password>` also works, but a
 password on the command line stays in shell history, so prefer the prompt. The first account on a
-host becomes its `owner`; later ones default to `admin`, and `--role` sets the label (`owner`,
-`admin`, `devops`, `developer` or `viewer`). **Roles are labels, not permissions:** the agent does not
-check a role before acting, so every account can use the shell and the file manager, the same as the
-agent token. Treat each account as a root login. Passwords need 12 or more characters. The account
-can sign in at the dashboard straight away; the command opens no session of its own.
+host becomes its `owner`; later ones default to `admin`, and `--role` picks `owner`, `admin`, `devops`,
+`developer` or `viewer`. **The agent enforces roles on every request**, so choose the least that does the
+job:
+
+| Role | May | Root-equivalent |
+|---|---|---|
+| `viewer` | Read monitoring and inventory data: telemetry, processes, service, container, image and package lists, nodes, storage and network information, reverse-proxy rules, detected databases, the catalog, deployments and backup names, jobs, workflows, health, topology. | No |
+| `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
+| `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages; and read the firewall, host accounts, SSH keys and audit log. | **Yes** |
+| `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
+
+Writing files or installing packages is enough to take over the host, so `devops`, `admin` and `owner` are
+root-equivalent; `viewer` and `developer` cannot change a file, install anything, run a command or read a
+secret. Anything the table does not name needs `admin` or `owner`, so a new endpoint is closed to the lower
+roles until someone classifies it. The agent token is not a role and can do everything.
+
+Passwords need 12 or more characters. The account can sign in at the dashboard straight away; the command
+opens no session of its own.
 
 The same thing over HTTP, for scripts (the agent token is required, a signed-in dashboard session is
 refused, and it works at any time, not only on first run):
@@ -93,7 +106,7 @@ SSH tunnel. `vpsgui create` warns about this.
 ## Rotating and recovering
 
 **Rotate the token.** Change `AGENT_TOKEN` in `agent.env`, restart `vpsgui-agent`, then paste the new
-value under **Settings → Agent Token** and update any CLI or SDK profiles.
+value and update any CLI or SDK profiles. The console holds no copy, so there is nothing to update there.
 
 **Lost every dashboard password.** The token still works, so you are not locked out of the host. To
 start accounts again, stop the agent, remove `/opt/vpsgui/agent/users.db`, start the agent and
@@ -104,6 +117,6 @@ in-memory lockout and every session.
 
 ## What this is not
 
-There is no role-based access control, multi-factor authentication or single sign-on. If you need
-per-person permissions or MFA, put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access)
+There is no multi-factor authentication or single sign-on, and only five coarse roles. If you need
+finer permissions or MFA, put an authenticating proxy (oauth2-proxy, Authelia, Cloudflare Access)
 or a VPN in front. See [[Security Model|Security-Model]].

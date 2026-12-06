@@ -39,3 +39,14 @@ sdk/python/__pycache__/
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Not part of the console image. The terminal app's Rust target/ alone can be gigabytes, and every
+# one of these would otherwise be sent to the Docker daemon by `COPY . .`.
+apps/
+website/
+wiki/
+videos/
+archive-*/
+.claude/
+packaging/
+scripts/

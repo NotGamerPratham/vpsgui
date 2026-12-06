@@ -226,7 +226,7 @@ async function cmdLogin(args: Args): Promise<void> {
   // interactive path stays the default and the docs only show that one.
   let token = flagString(args, 'token') || process.env.VPSGUI_AGENT_TOKEN || '';
   if (!token) {
-    out(dim('The agent token is under Settings in the dashboard. It grants root-equivalent control.'));
+    out(dim('The agent token is in /opt/vpsgui/agent/agent.env on the host. It grants root-equivalent control.'));
     token = await promptSecret('Agent token: ');
   }
   if (!token) fail('No token entered.');
@@ -585,7 +585,7 @@ function cmdHelp(): void {
   out();
   out(bold('Options'));
   out(`  --profile <name>   Act on a specific saved host`);
-  out(`  --role <role>      Role label for create: owner, admin, devops, developer, viewer (default admin; not enforced)`);
+  out(`  --role <role>      Role for create: owner, admin, devops, developer, viewer (default: owner for a host's first account, admin after)`);
   out(`  --url <url>        Agent URL, for login`);
   out(`  --token <token>    Agent token, for login ${dim('(ends up in shell history)')}`);
   out(`  --version          Print the version`);

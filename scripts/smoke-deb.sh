@@ -50,6 +50,15 @@ check "package does not depend on nodejs"   bash -c "! dpkg-query -W -f='\${Depe
 echo "== through nginx =="
 # The agent can take a moment to bind after the unit reports active.
 for _ in $(seq 1 15); do [ "$(code http://127.0.0.1/api/v1/health)" = 200 ] && break; sleep 1; done
+if [ "$(code http://127.0.0.1/api/v1/health)" != 200 ]; then
+  # Say why, so a red run is diagnosable from the log alone: what holds port 80, and nginx's own view.
+  echo "-- diagnostics: nothing answered on 127.0.0.1:80 --"
+  ss -lntp 2>&1 | sed -n '1,15p'
+  systemctl status nginx --no-pager 2>&1 | tail -n 15
+  journalctl -u nginx --no-pager -n 15 2>&1 || true
+  curl -sv http://127.0.0.1/api/v1/health 2>&1 | tail -n 8
+  systemctl status vpsgui-agent --no-pager 2>&1 | tail -n 8
+fi
 check "console index returns 200"          test "$(code http://127.0.0.1/)" = 200
 check "health returns 200"                 test "$(code http://127.0.0.1/api/v1/health)" = 200
 check "no token is rejected (401)"         test "$(code http://127.0.0.1/api/v1/system/telemetry)" = 401

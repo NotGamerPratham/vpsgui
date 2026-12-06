@@ -11,8 +11,8 @@ export const quickstartSteps: QuickstartStep[] = [
   },
   {
     n: 2,
-    title: 'Save the agent token',
-    body: 'The installer prints a token on completion. Paste it into the console under Settings, Agent Token. Until you do, every privileged endpoint answers 401.',
+    title: 'Create the first account',
+    body: 'The installer prints a token on completion. Open the console and create the first account: the page asks for the token once and does not keep it. The vpsgui command and the SDKs use it too; without it their privileged calls answer 401.',
     command: 'sudo cat /opt/vpsgui/agent/agent.env',
     note: 'That file is mode 0600 and is the single source of truth for agent settings.',
   },

@@ -20,7 +20,7 @@ export function TerminalPage() {
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [terminalOutput, setTerminalOutput] = useState<string[]>([
     'VPSGUI terminal. Commands run on the host via the vpsgui-agent daemon.',
-    'Requires a valid Agent Token (Settings -> Agent Token). Type "clear" to reset.',
+    'Needs an admin or owner account. Type "clear" to reset.',
   ]);
   const outputEndRef = useRef<HTMLDivElement>(null);
 
@@ -69,7 +69,7 @@ export function TerminalPage() {
     } catch (err) {
       const message =
         err instanceof ApiError && err.status === 401
-          ? 'Unauthorized - set a valid Agent Token under Settings.'
+          ? 'Your session has ended. Sign in again.'
           : err instanceof Error
             ? err.message
             : 'Failed to execute command on host daemon';

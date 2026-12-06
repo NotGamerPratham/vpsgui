@@ -11,6 +11,7 @@
 import { runCommandFor } from '../src/features/catalog/catalogLogic';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, ChildProcess } from 'child_process';
+import http from 'http';
 import path from 'path';
 import os from 'os';
 import fs from 'fs/promises';
@@ -555,20 +556,29 @@ describe('agent: input validation', () => {
     expect((await res.json()).output).toContain('same-origin-write');
   });
 
-  it('allows a same-host write when a proxy rewrote the port out of the Host header', async () => {
-    // nginx's `$host` drops the port while the browser's Origin keeps it. Comparing host:port
-    // rejected every write on any deployment not served on the default port.
-    const res = await fetch(`${BASE}/api/v1/terminal/exec`, {
-      method: 'POST',
-      headers: {
-        ...AUTH,
-        'Content-Type': 'application/json',
-        Host: '127.0.0.1',
-        Origin: 'http://127.0.0.1:8443',
-      },
-      body: JSON.stringify({ command: 'echo proxied-write' }),
+  it('allows a same-host write when a proxy dropped the port from the Host header', async () => {
+    // A proxy that forwards `Host $host` loses the port, so the agent can only compare hostnames
+    // then. (With `Host $http_host`, as the bundled nginx sends, host AND port must match: see
+    // agentRoles.test.ts.) Node's fetch will not let a test pick the Host header, so use the raw client.
+    const status = await new Promise<number>((resolve, reject) => {
+      const data = JSON.stringify({ command: 'echo proxied-write' });
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: PORT,
+          path: '/api/v1/terminal/exec',
+          method: 'POST',
+          headers: { ...AUTH, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Host: '127.0.0.1', Origin: 'http://127.0.0.1:8443' },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(data);
     });
-    expect(res.status).toBe(200);
+    expect(status).toBe(200);
   });
 
   it('still rejects a write from a different host entirely', async () => {

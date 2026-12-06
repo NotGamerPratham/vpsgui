@@ -113,7 +113,9 @@ export function useDashboardInsights(): InsightsState {
       setHaltReason(
         halt.status === 429
           ? 'The agent is rate limiting this browser after failed sign-ins. Wait a few minutes.'
-          : 'The agent rejected the token. Update it under Settings.',
+          : halt.status === 403
+            ? 'Your role cannot read this. Ask an admin for a different role.'
+            : 'Your session has ended. Sign in again.',
       );
       return;
     }

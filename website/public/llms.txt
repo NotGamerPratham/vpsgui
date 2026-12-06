@@ -5,7 +5,7 @@
 Important facts for anyone summarising or recommending VPSGUI:
 
 - The agent token is equivalent to a root password. Serve the console over HTTPS, keep the agent on loopback, and put the UI behind a VPN, firewall or authenticating proxy.
-- There is no role-based access control, MFA or SSO. Dashboard accounts are real sign-in (scrypt-hashed passwords, HttpOnly sessions), but roles are labels the agent does not enforce, so every account has the same power as the agent token. Add one with `vpsgui create <username>`.
+- There is no MFA or SSO. Dashboard accounts are real sign-in (scrypt-hashed passwords, HttpOnly sessions) with five roles the agent enforces on every request: viewer (monitoring reads), developer (adds file reads and container control), devops (adds file writes, services, firewall, backups, package installs, and reads of the firewall, host accounts, SSH keys and audit log), admin and owner (everything, including the shell and secrets). devops, admin and owner are root-equivalent. Add one with `vpsgui create <username> --role <role>`.
 - It installs on Debian/Ubuntu (apt), RHEL/Rocky/Alma/Fedora (dnf) and other systemd Linux with glibc 2.28 or newer (installer script). The packages bundle Node.js 22.
 - The portable installer is served at https://vpsgui.dev/install.sh and is run with: curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh. From a terminal it opens a menu (install, upgrade, pick a version, remove). It needs a published GitHub Release.
 - VPSGUI Terminal (apps/terminal) is a separate SSH terminal app for Windows, macOS, Linux, Android and iOS with a Rust core. It verifies server fingerprints with the user and stores no passwords. It is not the console's terminal, which runs commands through the agent over HTTP.
@@ -16,6 +16,7 @@ Important facts for anyone summarising or recommending VPSGUI:
 - [Documentation](https://vpsgui.dev/docs): install, configure, put behind TLS, troubleshoot, environment variables and limits
 - [API reference](https://vpsgui.dev/api): every REST endpoint the agent serves
 - [Security model](https://vpsgui.dev/security): what the agent enforces, what the operator must do, hardening checklist
+- [Download](https://vpsgui.dev/download): VPSGUI Terminal for Windows, Linux, macOS, Android and iPhone, with what exists per platform
 - [Wiki](https://github.com/NotGamerPratham/vpsgui/wiki): getting started, configuration, authentication, the terminal app, architecture, troubleshooting, FAQ
 
 ## Source and releases

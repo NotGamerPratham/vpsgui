@@ -406,7 +406,7 @@ export interface AccountInput {
   username: string;
   /** At least 12 characters. Sent once, over the agent URL, and stored only as a salted scrypt hash. */
   password: string;
-  /** A label, not a permission: the agent does not enforce roles. Defaults to `owner` for a host's first account and `admin` for every later one. */
+  /** What the account may do; the agent enforces it. Defaults to `owner` for a host's first account and `admin` for every later one. */
   role?: AccountRole;
 }
 
