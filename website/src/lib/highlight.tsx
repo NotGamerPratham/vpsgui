@@ -32,9 +32,9 @@ export interface Token {
   kind: TokenKind;
 }
 
-export type Lang = 'shell' | 'json' | 'typescript' | 'python' | 'go' | 'rust' | 'table';
+export type Lang = 'shell' | 'json' | 'typescript' | 'python' | 'go' | 'rust' | 'java' | 'table';
 
-type CodeLang = 'typescript' | 'python' | 'go' | 'rust';
+type CodeLang = 'typescript' | 'python' | 'go' | 'rust' | 'java';
 
 /**
  * Colour per token kind.
@@ -79,6 +79,10 @@ const KEYWORDS: Record<string, string[]> = {
   rust: [
     'fn', 'let', 'mut', 'use', 'pub', 'struct', 'enum', 'impl', 'for', 'in', 'if', 'else', 'match',
     'return', 'Ok', 'Err', 'Some', 'None', 'true', 'false', 'self', 'Self', 'mod', 'as', 'move',
+  ],
+  java: [
+    'import', 'package', 'class', 'public', 'private', 'static', 'final', 'new', 'return', 'for', 'if',
+    'else', 'try', 'catch', 'throw', 'throws', 'var', 'void', 'int', 'double', 'true', 'false', 'null',
   ],
 };
 
@@ -229,7 +233,7 @@ function tokenizeCode(src: string, lang: CodeLang): Token[] {
   // Go and Rust: only // starts a comment (# opens a Rust attribute), and ' is a rune or a
   // lifetime rather than a string.
   const re =
-    lang === 'go' || lang === 'rust'
+    lang === 'go' || lang === 'rust' || lang === 'java'
       ? /(\/\/[^\n]*)|(`[^`]*`|"(?:\\.|[^"\\])*")|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w]*)|(\s+)/g
       : /(#[^\n]*|\/\/[^\n]*)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)|(\s+)/g;
 
@@ -280,6 +284,8 @@ const ALIASES: Record<string, Lang> = {
   golang: 'go',
   rs: 'rust',
   rust: 'rust',
+  java: 'java',
+  xml: 'table',
   table: 'table',
   text: 'table',
 };
@@ -295,6 +301,7 @@ export function tokenize(source: string, language: string): Token[] {
     case 'python':
     case 'go':
     case 'rust':
+    case 'java':
       return tokenizeCode(source, lang);
     default:
       return tokenizeShell(source);

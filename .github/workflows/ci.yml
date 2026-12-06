@@ -298,7 +298,7 @@ jobs:
           cd sdk/python && python -m pytest tests/ -q
 
   native-sdks:
-    name: Go and Rust SDKs against a real agent
+    name: Go, Rust and Java SDKs against a real agent
     runs-on: ubuntu-latest
 
     steps:
@@ -313,6 +313,11 @@ jobs:
           go-version: '1.22'
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Start the agent
         env:
@@ -347,3 +352,10 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test -- --nocapture
+
+      - name: Java SDK
+        working-directory: sdk/java
+        env:
+          VPSGUI_TEST_URL: http://127.0.0.1:46509/api/v1
+          VPSGUI_TEST_TOKEN: ci-token-0123456789abcdef
+        run: mvn -B verify

@@ -17,7 +17,7 @@ export function SdkShowcase() {
             write.
           </>
         }
-        lede="There is no private channel between the UI and the agent - the browser calls the same 46 endpoints you can. SDKs are published for Node, Python, Go and Rust, and curl works too."
+        lede="There is no private channel between the UI and the agent - the browser calls the same 46 endpoints you can. SDKs are published for Node, Python, Go, Rust and Java, and curl works too."
       />
 
       <Reveal className="mt-12">

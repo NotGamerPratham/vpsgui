@@ -85,24 +85,35 @@ telemetry = client.system.telemetry()
 
 Full docs: [sdk/python/README.md](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/python/README.md).
 
-## Go and Rust SDKs
+## Go, Rust and Java SDKs
 
 ```bash
 go get github.com/NotGamerPratham/vpsgui/sdk/go@latest
 cargo add vpsgui
 ```
 
-Both cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and give a
-raw-JSON escape hatch for the rest; both read `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` like the CLI. CI
-runs both against a real agent on every push.
+```xml
+<!-- Java 11+, repository https://jitpack.io -->
+<dependency>
+  <groupId>com.github.NotGamerPratham</groupId>
+  <artifactId>vpsgui</artifactId>
+  <version>sdk-java-v0.1.0</version>
+</dependency>
+```
 
-- **Go** is published as a module: `v0.1.0` (tag `sdk/go/v0.1.0`), served by the Go module proxy, with
-  docs on [pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go).
-- **Rust** is published on [crates.io](https://crates.io/crates/vpsgui) as `vpsgui` 0.1.0 (tag
-  `sdk/rust/v0.1.0`), with docs on [docs.rs](https://docs.rs/vpsgui).
+All three cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and
+give a raw-JSON escape hatch for the rest; all three read `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN`
+like the CLI. CI runs them against a real agent on every push.
+
+| SDK | Registry | Install |
+|---|---|---|
+| Go | [pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go) (tag `sdk/go/v0.1.0`) | `go get github.com/NotGamerPratham/vpsgui/sdk/go@latest` |
+| Rust | [crates.io](https://crates.io/crates/vpsgui), docs on [docs.rs](https://docs.rs/vpsgui) | `cargo add vpsgui` |
+| Java | [JitPack](https://jitpack.io/#NotGamerPratham/vpsgui) (no login), and GitHub Packages as `dev.vpsgui:vpsgui` (needs a GitHub token to download). Not on Maven Central yet. | the dependency above |
 
 Full docs: [sdk/go](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/go/README.md),
-[sdk/rust](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/rust/README.md).
+[sdk/rust](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/rust/README.md),
+[sdk/java](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/java/README.md).
 
 ## Security notes
 
@@ -125,5 +136,7 @@ The Go and Rust SDKs are released by tags, through `.github/workflows/sdk-releas
   and pkg.go.dev to pick it up.
 - `sdk/rust/vX.Y.Z`: the workflow checks the tag matches `Cargo.toml`, tests, and runs `cargo publish`.
   It needs a crates.io token in the repository secret `CARGO_REGISTRY_TOKEN`.
+- `sdk/java/vX.Y.Z`: the workflow checks the tag matches `pom.xml`, tests, and publishes to GitHub
+  Packages. A second tag, `sdk-java-vX.Y.Z`, is the version JitPack builds (see `jitpack.yml`).
 
 See also the [[API Reference|API-Reference]] for the underlying endpoints.

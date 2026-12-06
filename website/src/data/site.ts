@@ -47,6 +47,7 @@ export const site = {
     pypi: 'https://pypi.org/project/vpsgui/',
     go: 'https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go',
     crates: 'https://crates.io/crates/vpsgui',
+    java: 'https://jitpack.io/#NotGamerPratham/vpsgui',
   },
 } as const;
 
@@ -90,6 +91,7 @@ export const footerSections: Array<{ title: string; links: NavLink[] }> = [
       { label: 'Python SDK', href: site.packages.pypi, external: true },
       { label: 'Go SDK', href: site.packages.go, external: true },
       { label: 'Rust SDK', href: site.packages.crates, external: true },
+      { label: 'Java SDK', href: site.packages.java, external: true },
       { label: 'Architecture', href: site.docs.architecture, external: true },
       { label: 'Contributing', href: site.docs.development, external: true },
     ],

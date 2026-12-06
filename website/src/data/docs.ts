@@ -427,7 +427,7 @@ vpsgui health`,
     blocks: [
       {
         kind: 'p',
-        text: 'The console is an ordinary client of the same API. There are four SDKs, all named `vpsgui`. The Node and Python SDKs cover every endpoint. The Go and Rust SDKs have typed calls for the common ones (telemetry, processes, Docker, files, exec, accounts) and a raw-JSON call for the rest. Every one reads the token from the environment.',
+        text: 'The console is an ordinary client of the same API. There are five SDKs, all named `vpsgui`. The Node and Python SDKs cover every endpoint. The Go, Rust and Java SDKs have typed calls for the common ones (telemetry, processes, Docker, files, exec, accounts) and a raw-JSON call for the rest. Every one reads the token from the environment.',
       },
       {
         kind: 'table',
@@ -437,6 +437,7 @@ vpsgui health`,
           ['Python', '`pip install vpsgui`', '[PyPI](https://pypi.org/project/vpsgui/), with the `vpsgui` command'],
           ['Go', '`go get github.com/NotGamerPratham/vpsgui/sdk/go@latest`', '[pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go)'],
           ['Rust', '`cargo add vpsgui`', '[crates.io](https://crates.io/crates/vpsgui), docs on [docs.rs](https://docs.rs/vpsgui)'],
+          ['Java (11+)', '`com.github.NotGamerPratham:vpsgui:sdk-java-v0.1.0` from the JitPack repository', '[JitPack](https://jitpack.io/#NotGamerPratham/vpsgui), no login. Also GitHub Packages as `dev.vpsgui:vpsgui` (needs a GitHub token). Not on Maven Central yet.'],
         ],
       },
       {
@@ -495,7 +496,7 @@ for ct in c.containers()? {
       },
       {
         kind: 'p',
-        text: 'Errors carry the agent\'s message, the HTTP status (0 for a network failure or timeout) and the endpoint; 401, 403 and 429 mean the token is missing, wrong, lacks permission or is locked out. The Go and Rust SDKs also read `VPSGUI_API_URL` (Go: `vpsgui.FromEnv()`, Rust: `Client::from_env()`). CI runs both against a real agent on every push.',
+        text: 'Errors carry the agent\'s message, the HTTP status (0 for a network failure or timeout) and the endpoint; 401, 403 and 429 mean the token is missing, wrong, lacks permission or is locked out. The Go, Rust and Java SDKs also read `VPSGUI_API_URL` (Go: `vpsgui.FromEnv()`, Rust: `Client::from_env()`, Java: `VpsguiClient.fromEnv()`). CI runs all three against a real agent on every push.',
       },
       {
         kind: 'note',
@@ -525,6 +526,7 @@ for ct in c.containers()? {
           'Output is flow-controlled, scrollback is bounded (smaller on low-memory devices), and animation is limited to transform and opacity, off for reduced motion.',
           'Each connection writes its steps into the tab as they happen (lookup, each address tried, handshake, server key, sign-in, shell), and a failure says what to check, with Retry and Copy details.',
           'Per host: a jump host (ssh -J, up to three hops; the jump host signs in with its saved key), a SOCKS5 or HTTP CONNECT proxy without a password, an OpenSSH certificate, agent forwarding (off unless turned on), a startup snippet, environment variables and a UTF-8 locale. Not supported: FIDO2 keys, passkeys, Mosh.',
+          'Updates install themselves from 0.4.0 (Windows, macOS, Linux AppImage): one click downloads the new version, checks its signature against the key built into the app, installs it and restarts. A .deb/.rpm install opens the installer instead, and Android opens the new APK.',
           'Also: SFTP, a Keychain for SSH keys, scheduled commands that keep the computer awake while they wait, a one-click VPSGUI install on the connected host, and keyboard shortcuts (Ctrl+/ lists them).',
         ],
       },

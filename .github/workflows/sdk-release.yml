@@ -4,16 +4,20 @@ name: SDK release
 #   sdk/rust/vX.Y.Z   tests the crate, checks the tag matches Cargo.toml, publishes it to crates.io
 #   sdk/go/vX.Y.Z     a Go module version needs nothing but the tag; this job tests it and asks the
 #                     module proxy and pkg.go.dev to pick it up straight away
+#   sdk/java/vX.Y.Z   tests the library, checks the tag matches pom.xml, publishes it to GitHub Packages
+#                     (dev.vpsgui:vpsgui). JitPack builds the same code from a sdk-java-vX.Y.Z tag
+#                     for anyone without a GitHub token (see jitpack.yml).
 #
 # crates.io needs a token: create one at https://crates.io/settings/tokens (scope: publish-update,
 # crate vpsgui) and store it as the repository secret CARGO_REGISTRY_TOKEN.
 
 on:
   push:
-    tags: ['sdk/rust/v*', 'sdk/go/v*']
+    tags: ['sdk/rust/v*', 'sdk/go/v*', 'sdk/java/v*']
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   rust:
@@ -59,3 +63,27 @@ jobs:
           cd "$(mktemp -d)"
           GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "github.com/NotGamerPratham/vpsgui/sdk/go@$v"
           curl -fsS -X POST -d '' "https://pkg.go.dev/fetch/github.com/NotGamerPratham/vpsgui/sdk/go@$v" || true
+
+  java:
+    name: Publish the Java SDK to GitHub Packages
+    if: startsWith(github.ref, 'refs/tags/sdk/java/v')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/java
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          server-id: github
+      - name: The tag matches pom.xml
+        run: |
+          want="${GITHUB_REF_NAME#sdk/java/v}"
+          have="$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"
+          [ "$want" = "$have" ] || { echo "Tag says $want, pom.xml says $have" >&2; exit 1; }
+      - name: Test and publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: mvn -B deploy

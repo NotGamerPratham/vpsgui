@@ -17,7 +17,7 @@ services, firewall rules, an encrypted secret store and backups, all behind a to
 | Understand the apt / dnf / installer packages | [Linux Packaging](Linux-Packaging) |
 | Change a setting (file roots, shell access, upload size) | [Configuration](Configuration) |
 | Create or recover a login | [Authentication](Authentication) |
-| Script it from a terminal, Node, Python, Go or Rust | [CLI and SDKs](CLI-and-SDKs) |
+| Script it from a terminal, Node, Python, Go, Rust or Java | [CLI and SDKs](CLI-and-SDKs) |
 | SSH into a server from my phone or laptop | [Terminal App](Terminal-App) |
 | Call the agent directly | [API Reference](API-Reference) |
 | See how the pieces fit | [Architecture](Architecture) |

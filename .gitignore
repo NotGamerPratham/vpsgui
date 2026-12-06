@@ -94,3 +94,6 @@ archive-*/
 # Rust SDK build output (a library: its lockfile is not committed)
 sdk/rust/target/
 sdk/rust/Cargo.lock
+
+# Java SDK build output
+sdk/java/target/

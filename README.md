@@ -28,7 +28,7 @@ Repository: **[https://github.com/NotGamerPratham/vpsgui](https://github.com/Not
 |---|---|---|
 | **Console and agent** | A web console served by nginx, and one small Node.js agent per server. The agent reads real telemetry from `/proc` and drives files, Docker, systemd, the firewall, an encrypted secret store and backups. | [Setup](#setup) |
 | **Installer** | One line that downloads the installer and opens a keyboard-driven menu: install, upgrade, pick a version, remove. Also native `.deb` and `.rpm` packages. | [Setup](#setup) |
-| **`vpsgui` command and SDKs** | The same command from npm and from PyPI: `status`, `health`, `ps`, `ls`, `exec`, and `create` for dashboard accounts. SDKs for Node, Python, Go and Rust. | [Command line](#command-line) |
+| **`vpsgui` command and SDKs** | The same command from npm and from PyPI: `status`, `health`, `ps`, `ls`, `exec`, and `create` for dashboard accounts. SDKs for Node, Python, Go, Rust and Java. | [Command line](#command-line) |
 | **VPSGUI Terminal** | An SSH terminal app for Windows, macOS, Linux, Android and iOS. Rust core, black terminal, one side panel for hosts, snippets, history and themes. | [Terminal app](#terminal-app) |
 
 **Contents:**
@@ -186,8 +186,9 @@ VPSGUI/
 ├── sdk/
 │   ├── node/            # vpsgui - Official CLI + Node.js/TypeScript SDK (npm)
 │   ├── python/          # vpsgui - Official Python SDK (PyPI)
-│   ├── go/              # Go SDK (go get from this repository)
-│   └── rust/            # Rust SDK (cargo add --git from this repository)
+│   ├── go/              # Go SDK (pkg.go.dev)
+│   ├── rust/            # Rust SDK (crates.io)
+│   └── java/            # Java SDK (JitPack, GitHub Packages)
 ├── backend/
 │   ├── api/             # REST API Gateway & Authentication
 │   ├── gateway/         # Reverse Proxy & SSL Management
@@ -434,8 +435,30 @@ let containers = c.containers()?;
 
 [View full Rust SDK docs](sdk/rust/README.md)
 
-The Go and Rust SDKs cover the common calls with types (telemetry, processes, Docker, files, exec,
-accounts) and give a raw-JSON escape hatch for the rest. CI runs both against a real agent.
+### Java
+
+Java 11 or newer, from JitPack (no login needed):
+
+```xml
+<!-- repository: https://jitpack.io -->
+<dependency>
+  <groupId>com.github.NotGamerPratham</groupId>
+  <artifactId>vpsgui</artifactId>
+  <version>sdk-java-v0.1.0</version>
+</dependency>
+```
+
+```java
+VpsguiClient c = new VpsguiClient("https://your-vps-ip/api/v1", System.getenv("VPSGUI_AGENT_TOKEN"));
+Models.Telemetry t = c.telemetry();
+List<Models.Container> containers = c.containers();
+```
+
+Also on GitHub Packages as `dev.vpsgui:vpsgui` (which needs a GitHub token to download). Not on Maven
+Central yet. [View full Java SDK docs](sdk/java/README.md)
+
+The Go, Rust and Java SDKs cover the common calls with types (telemetry, processes, Docker, files,
+exec, accounts) and give a raw-JSON escape hatch for the rest. CI runs all three against a real agent.
 
 ---
 

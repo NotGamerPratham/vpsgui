@@ -1,0 +1,6 @@
+# JitPack (https://jitpack.io) builds the Java SDK from a git tag, so it can be used without a
+# GitHub token: com.github.NotGamerPratham:vpsgui:<tag>. Only sdk/java is built.
+jdk:
+  - openjdk17
+install:
+  - cd sdk/java && mvn -B -DskipTests install

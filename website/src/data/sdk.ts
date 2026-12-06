@@ -4,7 +4,7 @@ import { site } from './site';
 
 /**
  * The samples are copied from the SDK READMEs and compile against the SDKs: Node,
- * Python, Go and Rust as published. CI runs the Go and Rust SDKs against a real agent. The token is read from the
+ * Python, Go, Rust and Java as published. CI runs the Go and Rust SDKs against a real agent. The token is read from the
  * environment in each one on purpose: it is root-equivalent, and a landing page is the last place a
  * hardcoded-credential example should be normalised.
  */
@@ -90,6 +90,25 @@ println!("CPU {:.0}% / {} cores", t.cpu_percent, t.cpu_cores);
 
 for ct in c.containers()? {
     println!("{} {} {}", ct.name, ct.state, ct.image);
+}`,
+  },
+  {
+    id: 'java',
+    label: 'Java',
+    install: 'com.github.NotGamerPratham:vpsgui:sdk-java-v0.1.0',
+    language: 'java',
+    registryUrl: 'https://jitpack.io/#NotGamerPratham/vpsgui',
+    code: `// Maven: repository https://jitpack.io,
+// dependency com.github.NotGamerPratham:vpsgui:sdk-java-v0.1.0
+VpsguiClient c = new VpsguiClient(
+    "https://vps.example.com/api/v1",
+    System.getenv("VPSGUI_AGENT_TOKEN"));
+
+Models.Telemetry t = c.telemetry();
+System.out.printf("CPU %.0f%% / %d cores%n", t.cpuPercent, t.cpuCores);
+
+for (Models.Container ct : c.containers()) {
+    System.out.println(ct.name + " " + ct.state + " " + ct.image);
 }`,
   },
   {

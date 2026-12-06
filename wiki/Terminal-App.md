@@ -2,7 +2,7 @@
 
 A small SSH terminal for your servers. One app for Windows, macOS, Linux, Android and iOS. It lives in
 [`apps/terminal`](https://github.com/NotGamerPratham/vpsgui/tree/main/apps/terminal). The current
-release is **0.3.0**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
+release is **0.4.0**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
 
 It is a separate thing from the console's terminal. The console runs commands **through the agent over
 HTTP** (no interactive programs, no SSH). VPSGUI Terminal is a **real SSH client**, so it works with any
@@ -81,9 +81,12 @@ Not supported: FIDO2 security keys, passkeys ("SSH ID") and Mosh.
   (directly, or with `sudo`). The installer itself asks before it changes anything.
 - **Port tunnels** (the shield button): local forwards (`-L`) bound to `127.0.0.1` only.
 - **Broadcast**: with two or more tabs open, type into all of them at once.
-- **Updates**: *Check for updates* asks GitHub for the newest terminal release; when there is one, a
-  click opens the installer for your system. It does not replace the running app by itself: that needs
-  signed update bundles, which are not published.
+- **Updates** (from 0.4.0): on Windows, macOS and the Linux AppImage, *Check for updates* finds a newer
+  release and one click downloads it, checks its signature against the key built into the app (a file
+  that does not match is refused), installs it and restarts the app. It asks first when sessions are
+  open or commands are scheduled, because the restart ends them. A `.deb` or `.rpm` install opens the
+  new installer instead, and Android opens the new APK, which Android's installer takes from there.
+  Version 0.3.0 and earlier have no updater: install 0.4.0 by hand once.
 
 ## Keyboard shortcuts
 
@@ -173,8 +176,11 @@ bun run tauri android init && bun run tauri android build
 bun run tauri ios init && bun run tauri ios build      # on a Mac
 ```
 
-A release is a `terminal-v<version>` tag: CI builds every installer into a draft GitHub release, which
-is then published by hand.
+A release is a `terminal-v<version>` tag: CI builds every installer, the signed update bundles and the
+Android APK into a draft GitHub release, which is then published by hand. Publishing it also updates
+the feed the app's Update button reads (`terminal-updates/latest.json`), so a draft never reaches
+anyone. Signing uses two keys kept as repository secrets: `TAURI_SIGNING_PRIVATE_KEY` for updates and
+`ANDROID_KEYSTORE_*` for the APK.
 
 ## Layout
 
