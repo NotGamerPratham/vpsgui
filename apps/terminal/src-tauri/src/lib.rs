@@ -433,7 +433,12 @@ fn quit_app(app: AppHandle, state: State<'_, AppState>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Updates on desktop: the updater downloads a release, checks it against the public key in
+    // tauri.conf.json (an unsigned or tampered file is refused), installs it, and the window relaunches.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
+    builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let store = Arc::new(Store::new(dir)?);

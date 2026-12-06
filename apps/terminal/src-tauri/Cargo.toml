@@ -1,6 +1,6 @@
 [package]
 name = "vpsgui-terminal"
-version = "0.3.0"
+version = "0.4.0"
 description = "A minimal SSH terminal for VPS hosts, for desktop and mobile"
 authors = ["NotGamerPratham"]
 license = "MIT"
@@ -23,6 +23,12 @@ tauri = { version = "2", features = [] }
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "fs", "io-util"] }
 uuid = { version = "1.20.0", features = ["v4"] }
+
+# In-app updates (download, verify the signature, install, relaunch). Desktop only: phones update
+# through their installer.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 # Small and quick to start matters more here than the last few percent of peak speed: this runs on
 # phones and 1 GB servers. Abort-on-panic and stripped symbols keep the binary and its memory lean.

@@ -110,9 +110,14 @@ jobs:
         shell: bash
         run: echo "version=${GITHUB_REF_NAME#terminal-v}" >> "$GITHUB_OUTPUT"
 
+      # TAURI_SIGNING_PRIVATE_KEY signs the update bundles (.sig next to each installer) and makes
+      # tauri-action attach latest.json, the feed the app's Update button reads. The app refuses any
+      # update not signed with this key; its public half is in tauri.conf.json.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/terminal
           tauriScript: bunx tauri
@@ -121,6 +126,7 @@ jobs:
           releaseBody: 'Installers for VPSGUI Terminal ${{ steps.ver.outputs.version }}. Unsigned: your system may warn on first run.'
           releaseDraft: true
           prerelease: false
+          includeUpdaterJson: true
           args: ${{ matrix.args }}
 
   android:

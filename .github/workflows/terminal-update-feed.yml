@@ -1,0 +1,39 @@
+name: Terminal update feed
+
+# The app's Update button reads one fixed address:
+#   https://github.com/NotGamerPratham/vpsgui/releases/download/terminal-updates/latest.json
+# A terminal-v* tag builds into a DRAFT release, so nothing reaches users until it is published by
+# hand. Publishing it runs this job, which copies that release's latest.json (written by
+# tauri-action, pointing at the release's signed bundles) to the "terminal-updates" release. A fixed
+# release is used because "latest" on this repository is the server release, not the app.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  feed:
+    if: startsWith(github.event.release.tag_name, 'terminal-v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Fetch the release's latest.json
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+          jq -e '.version and .platforms' feed/latest.json >/dev/null
+          echo "Feed for $(jq -r .version feed/latest.json):"
+          jq -r '.platforms | keys[]' feed/latest.json
+
+      - name: Publish it as the update feed
+        run: |
+          if ! gh release view terminal-updates --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create terminal-updates --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --title "VPSGUI Terminal update feed" \
+              --notes "Not a release: the file the app's Update button reads. Download the app from the terminal-v* releases or https://vpsgui.dev/download."
+          fi
+          gh release upload terminal-updates feed/latest.json --clobber --repo "$GITHUB_REPOSITORY"

@@ -154,7 +154,16 @@ async function main(): Promise<void> {
   });
 
   mountSponsor($('#sponsor'), api);
-  mountUpdate($('#update') as HTMLButtonElement, api);
+  mountUpdate($('#update') as HTMLButtonElement, api, async () => {
+    const open = sessions.list.filter((s) => s.state !== 'closed').length;
+    const waiting = scheduler.count();
+    if (open === 0 && waiting === 0) return true;
+    const parts = [
+      open ? `${open} open session${open === 1 ? '' : 's'}` : '',
+      waiting ? `${waiting} scheduled command${waiting === 1 ? '' : 's'}` : '',
+    ].filter(Boolean);
+    return confirmDialog('Update and restart?', `The app restarts to finish the update, which ends ${parts.join(' and ')}.`, 'Update and restart');
+  });
 
   const homeSftpBtn = $('#home-sftp');
   homeSftpBtn.append(icon('sftp', 14), h('span', { text: 'SFTP' }));
