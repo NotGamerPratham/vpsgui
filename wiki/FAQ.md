@@ -95,7 +95,7 @@ Sessions are held in memory, so any agent restart signs everyone out. Your token
 Never. `/var/backups/vpsgui` is not touched by any install, upgrade, removal or purge.
 
 **How do I script it?**
-The `vpsgui` CLI and the Node and Python SDKs. See [[CLI and SDKs|CLI-and-SDKs]].
+The `vpsgui` CLI and SDKs for Node, Python, Go and Rust. See [[CLI and SDKs|CLI-and-SDKs]].
 
 ## Contributing
 

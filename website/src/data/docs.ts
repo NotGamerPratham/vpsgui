@@ -534,7 +534,7 @@ for ct in c.containers()? {
         rows: [
           ['Windows', '`bun run tauri build`', 'Built and run on Windows 11.'],
           ['macOS, Linux', 'CI on a `terminal-v*` tag', 'Installers built by CI for every release; unsigned.'],
-          ['Android', 'CI debug APK, or `bun run tauri android build`', 'Debug build only; not yet run on a device by the maintainer.'],
+          ['Android', 'Universal `.apk` on every release, or `bun run tauri android build`', 'Debug-signed; not yet run on a device by the maintainer.'],
           ['iOS', '`bun run tauri ios build` on a Mac', 'Not built. Needs an Apple Developer account.'],
         ],
       },

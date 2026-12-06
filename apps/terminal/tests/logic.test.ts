@@ -186,7 +186,8 @@ describe('updates', () => {
     expect(installerUrl(win, '0.2.0')).toBe('https://github.com/NotGamerPratham/vpsgui/releases/download/terminal-v0.2.0/VPSGUI.Terminal_0.2.0_x64-setup.exe');
     expect(installerUrl('Mozilla/5.0 (X11; Linux x86_64)', '0.2.0')).toMatch(/_amd64\.AppImage$/);
     expect(installerUrl('Mozilla/5.0 (Macintosh; Intel Mac OS X)', '0.2.0')).toBe('https://github.com/NotGamerPratham/vpsgui/releases/tag/terminal-v0.2.0');
-    expect(installerUrl('Mozilla/5.0 (Linux; Android 14)', '0.2.0')).toMatch(/\/tag\/terminal-v0\.2\.0$/);
+    expect(installerUrl('Mozilla/5.0 (Linux; Android 14)', '0.2.0')).toBe('https://github.com/NotGamerPratham/vpsgui/releases/download/terminal-v0.2.0/VPSGUI.Terminal_0.2.0_android-universal.apk');
+    expect(installerUrl('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)', '0.2.0')).toMatch(/\/tag\/terminal-v0\.2\.0$/);
   });
 });
 

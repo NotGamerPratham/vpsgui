@@ -147,7 +147,7 @@ it the web view). It has not yet been measured on a 1 GB phone.
 | Windows | [vpsgui.dev/download](https://vpsgui.dev/download) (`.exe` or `.msi`) | Built by CI for every release; run on Windows 11. Unsigned. |
 | macOS | `.dmg` for Apple silicon or Intel | Built by CI for every release. Unsigned and not notarized. |
 | Linux | AppImage, `.deb` or `.rpm` | Built by CI for every release. Needs glibc 2.34 and WebKitGTK 4.1. |
-| Android | Debug APK from the CI run of a `terminal-v*` tag | Debug build only; not yet run on a device by the maintainer. Release signing needs the publisher's keystore. |
+| Android | The universal `.apk` on [vpsgui.dev/download](https://vpsgui.dev/download) (arm64, armv7, x86, x86_64) | Attached to every release. Debug-signed; not yet run on a device by the maintainer. A store-ready signed build needs the publisher's keystore. |
 | iOS | `bun run tauri ios build` on a Mac | Not built. Needs a Mac and an Apple Developer account. |
 
 Tested: 29 Rust tests against an in-process SSH server (host-key trust and change, password, key and

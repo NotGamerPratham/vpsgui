@@ -184,7 +184,8 @@ export function latestTerminalVersion(releases: ReleaseInfo[]): string | null {
 export function installerUrl(userAgent: string, version: string): string {
   const tag = `terminal-v${version}`;
   const base = `${RELEASES_URL}/download/${tag}/`;
-  if (/Android|iPhone|iPad|iPod/.test(userAgent)) return `${RELEASES_URL}/tag/${tag}`;
+  if (/Android/.test(userAgent)) return `${base}VPSGUI.Terminal_${version}_android-universal.apk`;
+  if (/iPhone|iPad|iPod/.test(userAgent)) return `${RELEASES_URL}/tag/${tag}`;
   if (/Windows/.test(userAgent)) return `${base}VPSGUI.Terminal_${version}_x64-setup.exe`;
   if (/Mac/.test(userAgent)) return `${RELEASES_URL}/tag/${tag}`;
   if (/Linux|X11/.test(userAgent)) return `${base}VPSGUI.Terminal_${version}_amd64.AppImage`;

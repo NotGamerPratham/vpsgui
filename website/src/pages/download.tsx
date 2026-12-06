@@ -58,8 +58,8 @@ export default function DownloadPage() {
           <section id="platforms" className="scroll-mt-24 pt-16">
             <h2 className="text-[1.75rem] sm:text-[2rem]">Pick your platform</h2>
             <p className="mt-3 max-w-xl text-[0.9375rem] leading-relaxed text-muted-foreground">
-              Windows, Linux and macOS installers are attached to GitHub releases. Android and iPhone
-              are not on any store, and the status under each one says exactly what exists.
+              Windows, Linux, macOS and Android builds are attached to GitHub releases, and each button below downloads the file directly. None of them is on an app store, and
+              there is no iPhone build yet; the status under each one says exactly what exists.
             </p>
 
             <div role="tablist" aria-label="Platform" className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5">

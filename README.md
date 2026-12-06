@@ -28,7 +28,7 @@ Repository: **[https://github.com/NotGamerPratham/vpsgui](https://github.com/Not
 |---|---|---|
 | **Console and agent** | A web console served by nginx, and one small Node.js agent per server. The agent reads real telemetry from `/proc` and drives files, Docker, systemd, the firewall, an encrypted secret store and backups. | [Setup](#setup) |
 | **Installer** | One line that downloads the installer and opens a keyboard-driven menu: install, upgrade, pick a version, remove. Also native `.deb` and `.rpm` packages. | [Setup](#setup) |
-| **`vpsgui` command and SDKs** | The same command from npm and from PyPI: `status`, `health`, `ps`, `ls`, `exec`, and `create` for dashboard accounts. Node and Python SDKs behind it. | [Command line](#command-line) |
+| **`vpsgui` command and SDKs** | The same command from npm and from PyPI: `status`, `health`, `ps`, `ls`, `exec`, and `create` for dashboard accounts. SDKs for Node, Python, Go and Rust. | [Command line](#command-line) |
 | **VPSGUI Terminal** | An SSH terminal app for Windows, macOS, Linux, Android and iOS. Rust core, black terminal, one side panel for hosts, snippets, history and themes. | [Terminal app](#terminal-app) |
 
 **Contents:**
