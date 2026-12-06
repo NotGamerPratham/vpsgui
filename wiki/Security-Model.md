@@ -43,7 +43,7 @@ every request:
 
 | Role | May | Root-equivalent |
 |---|---|---|
-| `viewer` | Read monitoring data: telemetry, processes, service and container lists, health, topology. | No |
+| `viewer` | Read monitoring and inventory data: telemetry, processes, service, container, image and package lists, nodes, storage and network information, reverse-proxy rules, detected databases, the catalog, deployments and backup names, jobs, workflows, health, topology. | No |
 | `developer` | Everything `viewer` can, plus list, read and download files, control containers and images, and run deployments. | No |
 | `devops` | Everything `developer` can, plus write, upload, rename and delete files, drive services, the firewall and reverse-proxy rules, take and restore backups, and install packages; and read the firewall, host accounts, SSH keys and audit log. | **Yes** |
 | `admin`, `owner` | Everything, including the shell and the encrypted secret store. | **Yes** |
@@ -61,7 +61,9 @@ the page cannot read. The token is typed once, to create the first account, and 
 
 **A cookie cannot be driven from another page.** A state-changing request on a session cookie must be JSON
 (or raw bytes for uploads), and a browser `Origin` must match the `Host` header's host and port, so another
-web app on a different port of the same host cannot use an operator's cookie.
+web app on a different port of the same host cannot use an operator's cookie. If a proxy hands the agent a
+`Host` header with no port, only the hostname can be compared; the bundled nginx forwards `$http_host`, so
+the port is kept, but a custom proxy that drops it gets the weaker hostname-only check.
 
 ## The terminal app
 

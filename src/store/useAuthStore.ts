@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { UserProfile, UserRole, OrganizationItem, AuditLogEvent } from '../types/auth';
 import { clearLegacyAgentToken } from '../api/client';
 import { authService } from '../services/authService';
+import { resumeTelemetryPolling } from '../services/telemetryPoller';
 
 /**
  * Dashboard session state.
@@ -104,6 +105,8 @@ export const useAuthStore = create<AuthState>((set) => ({
             }
             : null,
       });
+      // A 401 halts the telemetry poller. A new session is the credential it was waiting for.
+      if (who?.kind === 'session') resumeTelemetryPolling();
     } catch (e) {
       // Agent unreachable. Staying signed out is the safe answer - it re-checks
       // every request anyway, so pretending otherwise would only render pages

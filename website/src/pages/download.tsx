@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { ExternalLink, Github } from 'lucide-react';
 
 import { PlatformLogo } from '@/components/platform-logos';
@@ -23,6 +24,22 @@ function detect(): PlatformId | null {
 export default function DownloadPage() {
   usePageMeta('/download');
   const [selected, setSelected] = useState<PlatformId>('windows');
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  /** Arrow keys, Home and End move between tabs, as the ARIA tabs pattern expects. */
+  function onTabKey(e: KeyboardEvent, index: number) {
+    const last = platforms.length - 1;
+    const next =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (index === last ? 0 : index + 1)
+      : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (index === 0 ? last : index - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setSelected(platforms[next].id);
+    tabs.current[next]?.focus();
+  }
 
   useEffect(() => {
     const hash = window.location.hash.slice(1) as PlatformId;
@@ -46,7 +63,7 @@ export default function DownloadPage() {
             </p>
 
             <div role="tablist" aria-label="Platform" className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5">
-              {platforms.map((p) => {
+              {platforms.map((p, i) => {
                 const active = p.id === selected;
                 return (
                   <button
@@ -55,6 +72,11 @@ export default function DownloadPage() {
                     id={`tab-${p.id}`}
                     aria-selected={active}
                     aria-controls="platform-panel"
+                    tabIndex={active ? 0 : -1}
+                    ref={(el) => {
+                      tabs.current[i] = el;
+                    }}
+                    onKeyDown={(e) => onTabKey(e, i)}
                     type="button"
                     onClick={() => setSelected(p.id)}
                     className={cn(

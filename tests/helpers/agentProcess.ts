@@ -80,10 +80,11 @@ export async function startAgent(opts: StartOptions): Promise<RunningAgent> {
     root,
     usersDb,
     async stop() {
+      const alreadyGone = child.exitCode !== null || child.signalCode !== null;
       const exited = new Promise<void>((r) => child.once('exit', () => r()));
-      child.kill();
+      if (!alreadyGone) child.kill();
       // The agent drains open requests for up to five seconds on shutdown; wait for it, not a guess.
-      await Promise.race([exited, new Promise((r) => setTimeout(r, 7000))]);
+      if (!alreadyGone) await Promise.race([exited, new Promise((r) => setTimeout(r, 7000))]);
       if (!opts.dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     },
   };

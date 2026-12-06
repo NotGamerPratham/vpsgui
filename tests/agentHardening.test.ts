@@ -80,8 +80,10 @@ describe('the agent token in the service log', () => {
 
   it('is shown once, when it is first generated, and never again on a restart', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vpsgui-token-log-'));
+    const running: RunningAgent[] = [];
     try {
       const first = await startAgent({ port: 46585, token: null, dir });
+      running.push(first);
       const firstLog = first.logs();
       expect(firstLog).toMatch(TOKEN_RE);
       expect(firstLog).toContain('shown once');
@@ -90,6 +92,7 @@ describe('the agent token in the service log', () => {
 
       // The same token file, a fresh process: the log names the file, not the secret.
       const second = await startAgent({ port: 46585, token: null, dir });
+      running.push(second);
       const secondLog = second.logs();
       expect(secondLog).not.toMatch(TOKEN_RE);
       expect(secondLog).not.toContain(generated);
@@ -99,6 +102,7 @@ describe('the agent token in the service log', () => {
       expect(ok.status).toBe(200);
       await second.stop();
     } finally {
+      for (const a of running) await a.stop().catch(() => {});
       await fs.rm(dir, { recursive: true, force: true });
     }
   });

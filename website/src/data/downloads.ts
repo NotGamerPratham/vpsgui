@@ -28,6 +28,8 @@ export interface PlatformInfo {
 export const releasesUrl = `${site.repo}/releases`;
 // The releases page, not /releases/latest: until a release is published, /latest is a 404, and the
 // terminal-app workflow attaches installers to a DRAFT release that the maintainer publishes by hand.
+// The newest release may also be a console release with no installers, so the steps say to pick the
+// latest terminal-v* one.
 export const latestReleaseUrl = `${site.repo}/releases`;
 export const terminalAppDocs = `${site.repo}/tree/main/apps/terminal`;
 
@@ -41,7 +43,7 @@ export const platforms: PlatformInfo[] = [
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
     steps: [
-      'Open the latest release and pick the .msi or the -setup.exe asset.',
+      'Open the releases page, choose the newest terminal-v* release, and pick the .msi or the -setup.exe asset.',
       'Run it. The installers are not code-signed yet, so SmartScreen asks you to confirm.',
       'Add a host, and the first connection pins its SSH host key.',
     ],
@@ -49,13 +51,13 @@ export const platforms: PlatformInfo[] = [
   {
     id: 'linux',
     name: 'Linux',
-    blurb: 'x86-64, glibc 2.28 or newer',
+    blurb: 'x86-64, glibc 2.34 or newer (Ubuntu 22.04, Debian 12)',
     asset: 'The .AppImage, .deb or .rpm',
     status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
     steps: [
-      'Open the latest release and pick the .AppImage, .deb or .rpm asset.',
+      'Open the releases page, choose the newest terminal-v* release, and pick the .AppImage, .deb or .rpm asset.',
       'AppImage: chmod +x it and run it. deb and rpm install with your package manager.',
       'The app needs WebKitGTK 4.1, which most current distributions ship.',
     ],
@@ -69,7 +71,7 @@ export const platforms: PlatformInfo[] = [
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
     steps: [
-      'Open the latest release and pick the aarch64 .dmg (Apple silicon) or the x64 .dmg (Intel).',
+      'Open the releases page, choose the newest terminal-v* release, and pick the aarch64 .dmg (Apple silicon) or the x64 .dmg (Intel).',
       'The app is not notarized yet, so open it with right-click, then Open, the first time.',
       'Add a host, and the first connection pins its SSH host key.',
     ],
