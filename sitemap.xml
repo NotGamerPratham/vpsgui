@@ -16,6 +16,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://vpsgui.dev/download</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://vpsgui.dev/security</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
