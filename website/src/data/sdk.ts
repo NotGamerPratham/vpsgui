@@ -3,10 +3,10 @@ import type { CodeSample } from '@/types';
 import { site } from './site';
 
 /**
- * The samples are copied from the SDK READMEs. Node and Python compile against the
- * published packages; Go and Rust against sdk/go and sdk/rust in this repository,
- * which are not on a registry yet (CI runs both against a real agent). The token is read from the environment in each one on
- * purpose: it is root-equivalent, and a landing page is the last place a
+ * The samples are copied from the SDK READMEs and compile against the SDKs: Node,
+ * Python and Go as published, Rust from sdk/rust in this repository (not on crates.io
+ * yet). CI runs the Go and Rust SDKs against a real agent. The token is read from the
+ * environment in each one on purpose: it is root-equivalent, and a landing page is the last place a
  * hardcoded-credential example should be normalised.
  */
 export const sdkSamples: CodeSample[] = [
@@ -52,9 +52,9 @@ with VpsguiClient(
   {
     id: 'go',
     label: 'Go',
-    install: 'go get github.com/NotGamerPratham/vpsgui/sdk/go',
+    install: 'go get github.com/NotGamerPratham/vpsgui/sdk/go@latest',
     language: 'go',
-    registryUrl: `${site.repo}/tree/main/sdk/go`,
+    registryUrl: 'https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go',
     code: `c, err := vpsgui.New("https://vps.example.com/api/v1", os.Getenv("VPSGUI_AGENT_TOKEN"))
 if err != nil {
 	log.Fatal(err)

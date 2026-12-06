@@ -3,8 +3,11 @@
 A Go client for the VPSGUI agent API. Standard library only.
 
 ```bash
-go get github.com/NotGamerPratham/vpsgui/sdk/go
+go get github.com/NotGamerPratham/vpsgui/sdk/go@latest
 ```
+
+Docs: [pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go). Versions are tags named
+`sdk/go/vX.Y.Z`.
 
 ```go
 package main
@@ -76,4 +79,3 @@ the network readable.
 `go test ./...` runs against an in-process fake agent. With `VPSGUI_TEST_URL` and
 `VPSGUI_TEST_TOKEN` set it also runs against a real agent, which CI does on every push.
 
-Not published as a tagged module release yet: `go get` takes the current commit.

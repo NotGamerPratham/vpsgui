@@ -1,7 +1,8 @@
 # VPSGUI Terminal
 
 A small SSH terminal for your servers. One app for Windows, macOS, Linux, Android and iOS. It lives in
-[`apps/terminal`](https://github.com/NotGamerPratham/vpsgui/tree/main/apps/terminal).
+[`apps/terminal`](https://github.com/NotGamerPratham/vpsgui/tree/main/apps/terminal). The current
+release is **0.3.0**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
 
 It is a separate thing from the console's terminal. The console runs commands **through the agent over
 HTTP** (no interactive programs, no SSH). VPSGUI Terminal is a **real SSH client**, so it works with any
@@ -9,24 +10,34 @@ server that runs `sshd`; the server does not need VPSGUI on it.
 
 ## What it looks like
 
-A black terminal and one side panel with four tabs:
+The app opens on a **start page**: your hosts as cards, with tabs for Keychain, Snippets, History and
+Themes, buttons for SFTP and Settings, a *Check for updates* button, and a sponsor banner you can close
+for good. A fresh install has no hosts and no snippets: nothing is pre-filled.
 
-| Tab | What it does |
+Connecting opens the **terminal view**: the terminal, a bar along the top (back to hosts, SFTP,
+settings, scheduled commands, install VPSGUI, live CPU, RAM and logged-in users), and a side panel with
+the same lists. Only the terminal and the lists scroll; the window itself never does.
+
+| Part | What it does |
 |---|---|
-| **Hosts** | Saved servers. Click one to connect. Add, edit and delete; search with the magnifier. |
-| **Snippets** | Saved commands. Click a row to type the command into the prompt so you can read it; the play button types it and presses Enter. |
-| **History** | Servers you connected to recently, newest first. |
+| **Hosts** | Saved servers. Click one to connect. Add, edit and delete; search. |
+| **Keychain** | SSH keys: add one by path, import a PEM, or generate Ed25519, ECDSA or RSA, with an optional passphrase. Copy the public key or an `authorized_keys` line. |
+| **Snippets** | Saved commands. Click a row to type it into the prompt so you can read it; the play button types it and presses Enter. |
+| **History** | Servers you connected to recently. |
 | **Themes** | Obsidian (default), Dracula, Solarized Dark, Nord, Paper. Every theme meets WCAG AA contrast. |
+| **SFTP** | Local and remote file panes over SSH (reusing an open session's connection), with upload and download progress, drag-and-drop, new folder, rename and delete. |
+| **Settings** | Font, size and spacing, cursor, scrollback, contrast, screen-reader mode, bell, copy on select, the dangerous-command guard, and an idle auto-lock. |
 
-With two or more sessions open a tab strip appears. On a phone the panel is a bottom sheet (open it
-with the button at the top right) and a key row sits above the keyboard: Esc, Tab, Ctrl (sticky), the
-arrow keys, and `| / - ~ $`.
+With two or more sessions open a tab strip appears. On a phone the panel is a bottom sheet and a key row
+sits above the keyboard: Esc, Tab, Ctrl (sticky), the arrow keys, and `| / - ~ $`.
 
 ## Connecting
 
-1. **Hosts → New Host.** Enter the address, port, user, and how you sign in: password, or a private key.
-2. Click the host. A password host asks for the password each time; a key host uses the key file whose
-   path you saved, or asks you to paste one.
+1. **New Host.** Enter the address, port, user, and how you sign in: a password, or a private key from
+   the Keychain, a file, or pasted when you connect.
+2. Click the host. Each step of the connection is written into the tab as it happens, with timings: the
+   name lookup, each address tried, the handshake, the server's key, the sign-in and the shell. A
+   password never appears in it.
 3. **The first time**, you see the server's key type and SHA-256 fingerprint. Check it against the
    server before you trust it:
 
@@ -38,18 +49,76 @@ arrow keys, and `| / - ~ $`.
    rebuilt server is the usual reason; someone intercepting the connection is the one that matters.
    Only choose *Forget the old key* if you know the server was reinstalled.
 
+If a connection fails, a panel says what went wrong and what to check, with **Retry**, **Copy details**
+(the message and the whole connection log) and **Close tab**.
+
+## Host options
+
+Under **More options** in the host form:
+
+| Option | What it does |
+|---|---|
+| **Jump host** | Reach the server through another saved host, like `ssh -J`. Chains of up to three. The jump host signs in with its saved key (it needs one without a passphrase: there is nowhere to type a second password). Loops are refused, and so is deleting a host others go through. The jump host needs `AllowTcpForwarding`. |
+| **Proxy** | SOCKS5 or HTTP CONNECT for the first hop. Proxies that need a password are not supported (it would have to be stored). |
+| **Certificate** | An OpenSSH user certificate (`id_ed25519-cert.pub`) for the key. A refusal says what to check: the CA, the expiry and the principals. |
+| **Agent forwarding** | Lets the server use your computer's SSH agent (`SSH_AUTH_SOCK`, or the Windows OpenSSH agent). Off by default; a server's request is refused unless it is on for that host. Anyone with root on the server can use your keys while you are connected, so turn it on only for servers you trust. |
+| **Startup snippet** | Typed into the shell as soon as it opens. |
+| **Environment variables** | `NAME=value` lines, sent before the shell starts. The server keeps only the names its `AcceptEnv` setting allows. |
+| **UTF-8** | Asks for `LANG` and `LC_CTYPE=C.UTF-8`, unless you set them yourself. |
+
+Not supported: FIDO2 security keys, passkeys ("SSH ID") and Mosh.
+
+## Working in a session
+
+- **Scheduled commands** (the clock button, or Ctrl+Shift+S): run a command in that tab later, once or
+  every N minutes, optionally a limited number of times. While any are waiting the computer is kept from
+  sleeping (`SetThreadExecutionState` on Windows, `caffeinate` on macOS, `systemd-inhibit` on Linux; the
+  screen can still lock). Closing the tab or the app asks first, because it cancels them, and the idle
+  auto-lock leaves that tab alone. A phone decides for itself when to sleep, so there schedules run only
+  while the app is open.
+- **Install VPSGUI on this host** (the package button, or Ctrl+Shift+I): shows the exact command, then
+  types it into the shell. It downloads the installer from vpsgui.dev to a file and runs it as root
+  (directly, or with `sudo`). The installer itself asks before it changes anything.
+- **Port tunnels** (the shield button): local forwards (`-L`) bound to `127.0.0.1` only.
+- **Broadcast**: with two or more tabs open, type into all of them at once.
+- **Updates**: *Check for updates* asks GitHub for the newest terminal release; when there is one, a
+  click opens the installer for your system. It does not replace the running app by itself: that needs
+  signed update bundles, which are not published.
+
+## Keyboard shortcuts
+
+Ctrl on Windows and Linux, Cmd on a Mac. None of them takes a key the shell uses: Ctrl+C, Ctrl+W,
+Ctrl+R and the rest still reach it. **Ctrl+/** shows this list in the app.
+
+| Keys | Does |
+|---|---|
+| Ctrl+Shift+T | New connection (back to hosts) |
+| Ctrl+Shift+W | Close the tab |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageUp/PageDown | Next and previous tab |
+| Alt+1 ... Alt+9 | Go to tab 1 to 9 |
+| Ctrl+Shift+R | Reconnect a closed tab |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy the selection, paste |
+| Ctrl+Shift+F | Find a host |
+| Ctrl+Shift+S | Schedule a command |
+| Ctrl+Shift+I | Install VPSGUI on this host |
+| Ctrl+, | Settings |
+
 ## Security
 
 - **You verify the server**, once, and the app holds the trust from then on. A changed key is never
   accepted on its own.
 - **No password is stored.** Passwords and key passphrases are asked for at connect time and held in
-  memory only while signing in. A private key is remembered by its **path** and never copied; a pasted
-  key (phones have no file to point at) is used for that connection only.
-- **The window can do almost nothing.** Its permission set is `core:default` (its own commands and events)
-  with a strict content-security policy: no file system, shell or network plugin.
-- **What is saved** (hosts, snippets, theme, trusted keys) is plain JSON in the app's data folder, written
-  atomically so a crash cannot lose it. A damaged file is set aside as `*.damaged` instead of blocking
-  the app.
+  memory only while signing in. A key added by path is remembered by its path and never copied; a key
+  generated or imported in the Keychain lives in a `0600` file in the app's data folder.
+- **The window can do almost nothing.** Its permission set is `core:default` (its own commands and
+  events) with a strict content-security policy: no file system, shell or network plugin. The one
+  network address the window may call is `api.github.com`, for the update check. Links open in your
+  browser only for the sponsor and this project's GitHub pages.
+- **What is saved** (hosts, keys' metadata, snippets, settings, trusted host keys) is plain JSON in the
+  app's data folder, written atomically so a crash cannot lose it. A damaged file is set aside as
+  `*.damaged` instead of blocking the app.
+- **The installers are not code-signed yet**, so Windows SmartScreen says "Unknown publisher" and macOS
+  asks you to confirm the first launch.
 
 See the [[Security Model|Security-Model]] for the console and agent side.
 
@@ -61,31 +130,30 @@ It is meant to run on small devices.
   drawn, and resumes as the window catches up. `cat` on a huge file cannot fill a small device's memory.
   This is covered by a test.
 - **Binary output**, straight from Rust to the terminal with no JSON or base64, drawn once per frame.
-- **Bounded scrollback:** 5,000 lines, or 1,000 on a device with 2 GB of RAM or less (or two or fewer
-  cores).
+  Keystrokes go to the session on the async runtime, never queued behind the window's drawing.
+- **Bounded scrollback:** 5,000 lines by default, or less on a device with 2 GB of RAM or less.
 - **The GPU renderer is optional.** It is fetched only on devices that can afford its texture memory.
 - **Animation is transform and opacity only**, and it switches off for `prefers-reduced-motion` and on
   small devices.
-- **Size-optimised release builds** (LTO, stripped, abort on panic), and the SSH crypto uses `ring`, so
-  there is no C toolchain in the way of an Android build.
 
 Measured on Windows 11, idle with a session open: the executable is 4.7 MB, the Rust core holds about
 5 MB, and the whole app including the system web view is about 225 MB of private memory (nearly all of
-it the web view). It has **not** yet been measured on a 1 GB phone.
+it the web view). It has not yet been measured on a 1 GB phone.
 
-## Platforms and what has been run
+## Platforms
 
 | Platform | Get it | State |
 |---|---|---|
-| Windows | `bun run tauri build`, or CI on a `terminal-v*` tag | Built and run on Windows 11. |
-| macOS, Linux | CI on a `terminal-v*` tag, or build locally | Configured in CI; the workflow has not run yet. |
-| Android | `bun run tauri android build`, or the CI debug APK | Configured; not yet built or run on a device. |
+| Windows | [vpsgui.dev/download](https://vpsgui.dev/download) (`.exe` or `.msi`) | Built by CI for every release; run on Windows 11. Unsigned. |
+| macOS | `.dmg` for Apple silicon or Intel | Built by CI for every release. Unsigned and not notarized. |
+| Linux | AppImage, `.deb` or `.rpm` | Built by CI for every release. Needs glibc 2.34 and WebKitGTK 4.1. |
+| Android | Debug APK from the CI run of a `terminal-v*` tag | Debug build only; not yet run on a device by the maintainer. Release signing needs the publisher's keystore. |
 | iOS | `bun run tauri ios build` on a Mac | Not built. Needs a Mac and an Apple Developer account. |
 
-Tested: 15 Rust tests against an in-process SSH server (host-key trust and change, password and key
-sign-in, input, resize, flow control), one run against a real OpenSSH 10.2 server, and 15 interface
-tests. Android release signing and everything iOS need credentials that belong to the publisher; they
-are not in the repository.
+Tested: 29 Rust tests against an in-process SSH server (host-key trust and change, password, key and
+pasted-key sign-in, input, resize, flow control, the connection log, environment and agent requests, the
+startup snippet, SOCKS5 and HTTP proxies, a refusing proxy, a session through a jump host, and the
+keep-awake guard), one run against a real OpenSSH server, and 40 interface tests.
 
 ## Build it
 
@@ -96,7 +164,7 @@ You need [Rust](https://rustup.rs), [Bun](https://bun.sh) and your platform's
 cd apps/terminal
 bun install
 bun run tauri dev      # the app, with hot reload
-bun run dev            # just the interface in a browser, against a small fake backend
+bun run dev            # just the interface in a browser, against an empty fake backend
 bun run test           # interface tests
 (cd src-tauri && cargo test)   # storage and SSH tests
 
@@ -105,12 +173,19 @@ bun run tauri android init && bun run tauri android build
 bun run tauri ios init && bun run tauri ios build      # on a Mac
 ```
 
+A release is a `terminal-v<version>` tag: CI builds every installer into a draft GitHub release, which
+is then published by hand.
+
 ## Layout
 
 ```
 src/              the interface (TypeScript, no framework)
 src-tauri/src/
-  store.rs        hosts, snippets, theme, trusted host keys (atomic JSON)
-  ssh.rs          sessions, host-key verification, flow control, end-to-end tests
+  store.rs        hosts, keys, snippets, settings, trusted host keys (atomic JSON)
+  ssh.rs          sessions, host keys, the connection log, proxies, jump hosts, agent forwarding
+  sftp.rs         SFTP over the same connection
+  monitor.rs      live CPU, RAM and users over an exec channel; port tunnels
+  awake.rs        keeping the computer awake while schedules wait
+  picker.rs       the native key-file picker
   lib.rs          the commands the window may call
 ```

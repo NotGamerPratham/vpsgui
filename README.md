@@ -409,7 +409,7 @@ telemetry = client.system.telemetry()
 ### Go
 
 ```bash
-go get github.com/NotGamerPratham/vpsgui/sdk/go
+go get github.com/NotGamerPratham/vpsgui/sdk/go@latest
 ```
 
 ```go

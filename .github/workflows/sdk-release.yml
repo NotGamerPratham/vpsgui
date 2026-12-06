@@ -1,0 +1,61 @@
+name: SDK release
+
+# Go and Rust SDK releases are tags, separate from the console's releases:
+#   sdk/rust/vX.Y.Z   tests the crate, checks the tag matches Cargo.toml, publishes it to crates.io
+#   sdk/go/vX.Y.Z     a Go module version needs nothing but the tag; this job tests it and asks the
+#                     module proxy and pkg.go.dev to pick it up straight away
+#
+# crates.io needs a token: create one at https://crates.io/settings/tokens (scope: publish-update,
+# crate vpsgui) and store it as the repository secret CARGO_REGISTRY_TOKEN.
+
+on:
+  push:
+    tags: ['sdk/rust/v*', 'sdk/go/v*']
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Publish the Rust SDK to crates.io
+    if: startsWith(github.ref, 'refs/tags/sdk/rust/v')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The tag matches Cargo.toml
+        run: |
+          want="${GITHUB_REF_NAME#sdk/rust/v}"
+          have="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          [ "$want" = "$have" ] || { echo "Tag says $want, Cargo.toml says $have" >&2; exit 1; }
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          [ -n "$CARGO_REGISTRY_TOKEN" ] || { echo "Set the CARGO_REGISTRY_TOKEN repository secret first." >&2; exit 1; }
+          cargo publish
+
+  go:
+    name: Index the Go SDK
+    if: startsWith(github.ref, 'refs/tags/sdk/go/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Test
+        working-directory: sdk/go
+        run: go vet ./... && go test ./...
+      - name: Ask the proxy and pkg.go.dev for the new version
+        run: |
+          v="${GITHUB_REF_NAME#sdk/go/}"
+          cd "$(mktemp -d)"
+          GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "github.com/NotGamerPratham/vpsgui/sdk/go@$v"
+          curl -fsS -X POST -d '' "https://pkg.go.dev/fetch/github.com/NotGamerPratham/vpsgui/sdk/go@$v" || true

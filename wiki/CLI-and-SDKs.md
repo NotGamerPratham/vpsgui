@@ -88,14 +88,20 @@ Full docs: [sdk/python/README.md](https://github.com/NotGamerPratham/vpsgui/blob
 ## Go and Rust SDKs
 
 ```bash
-go get github.com/NotGamerPratham/vpsgui/sdk/go
+go get github.com/NotGamerPratham/vpsgui/sdk/go@latest
 cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui
 ```
 
-Both cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and
-give a raw-JSON escape hatch for the rest; both read `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` like
-the CLI. Neither is on a registry yet: Go takes the current commit, Rust builds from the git
-repository. Full docs: [sdk/go](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/go/README.md),
+Both cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and give a
+raw-JSON escape hatch for the rest; both read `VPSGUI_API_URL` and `VPSGUI_AGENT_TOKEN` like the CLI. CI
+runs both against a real agent on every push.
+
+- **Go** is published as a module: `v0.1.0` (tag `sdk/go/v0.1.0`), served by the Go module proxy, with
+  docs on [pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go).
+- **Rust** is not on crates.io yet; it builds from the git repository. A `sdk/rust/v*` tag publishes it
+  once the repository has a crates.io token (see Publishing below).
+
+Full docs: [sdk/go](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/go/README.md),
 [sdk/rust](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/rust/README.md).
 
 ## Security notes
@@ -112,5 +118,12 @@ Both packages are published from a GitHub Release by `.github/workflows/publish.
 the build, checks the `bin` entry is executable and the tarball contains the CLI, and only then
 publishes. A version on a registry cannot be replaced, so publishing is tied to a release rather than
 to a push.
+
+The Go and Rust SDKs are released by tags, through `.github/workflows/sdk-release.yml`:
+
+- `sdk/go/vX.Y.Z`: the tag is the release. The workflow tests the module and asks the Go module proxy
+  and pkg.go.dev to pick it up.
+- `sdk/rust/vX.Y.Z`: the workflow checks the tag matches `Cargo.toml`, tests, and runs `cargo publish`.
+  It needs a crates.io token in the repository secret `CARGO_REGISTRY_TOKEN`.
 
 See also the [[API Reference|API-Reference]] for the underlying endpoints.
