@@ -1,4 +1,4 @@
-var Ao=Object.defineProperty;var Co=(o,e,t)=>e in o?Ao(o,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):o[e]=t;var B=(o,e,t)=>Co(o,typeof e!="symbol"?e+"":e,t);import{r as k,j as W}from"./index-_uUW1qEP.js";const So=`#version 300 es
+var Ao=Object.defineProperty;var Co=(o,e,t)=>e in o?Ao(o,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):o[e]=t;var B=(o,e,t)=>Co(o,typeof e!="symbol"?e+"":e,t);import{r as k,j as W}from"./index-CFIN8q6i.js";const So=`#version 300 es
 precision mediump float;
 
 layout(location = 0) in vec4 a_position;
