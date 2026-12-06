@@ -23,6 +23,12 @@ Components carry their own version numbers today:
 
 ### Added
 
+- **VPSGUI Terminal 0.4.0** (released): one-click updates on Windows, macOS and the Linux AppImage
+  (download, verify the signature against the key built into the app, install, restart; it asks first
+  when sessions are open or commands are scheduled). Publishing a `terminal-v*` release updates the
+  feed the app reads. Layout fixed for phones and narrow windows. The Android APK is a universal
+  release build signed with the project's key. 0.3.0 and earlier have no updater: install 0.4.0 once.
+
 - **VPSGUI Terminal 0.3.0, host options**: jump hosts (ssh -J; the jump host signs in with its
   saved key; chains of up to three, no loops), a SOCKS5 or HTTP CONNECT proxy for the first hop
   (without a password), OpenSSH user certificates, agent forwarding (refused unless turned on for

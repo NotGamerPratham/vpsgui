@@ -5,8 +5,8 @@ import { site } from './site';
  *
  * Nothing here is invented: the desktop installers are produced by the terminal-app workflow when a
  * `terminal-v*` tag is pushed and are attached to a GitHub release, so the button points at the
- * releases page and says what to pick. Android's CI build is a debug APK, and iOS cannot be built in
- * CI without an Apple Developer account, so both say so instead of promising a store listing.
+ * releases page and says what to pick. The Android APK is signed with the project's key but is on no
+ * store, and iOS cannot be built in CI without an Apple Developer account, so both say so.
  */
 export type PlatformId = 'windows' | 'linux' | 'macos' | 'android' | 'iphone';
 
@@ -60,7 +60,7 @@ export const platforms: PlatformInfo[] = [
     ],
     steps: [
       'Download the installer above (or pick a file from the releases page).',
-      'Run it. The installers are not code-signed yet, so SmartScreen asks you to confirm.',
+      'Run it. The installer has no Microsoft developer certificate yet, so SmartScreen asks you to confirm. From then on, updates install from inside the app.',
       'Add a host, and the first connection pins its SSH host key.',
     ],
   },
@@ -106,7 +106,7 @@ export const platforms: PlatformInfo[] = [
     name: 'Android',
     blurb: 'Android 7 and newer',
     asset: 'The universal .apk (every phone and tablet: arm64, armv7, x86, x86_64)',
-    status: 'Attached to every release. Debug-signed: a store-ready signed build needs the publisher’s keystore.',
+    status: 'Attached to every release and signed with the project’s key, so later versions install over it. Not on Google Play.',
     href: latestReleaseUrl,
     cta: 'All files on GitHub',
     direct: [{ label: 'Download the APK', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_android-universal.apk`) }],

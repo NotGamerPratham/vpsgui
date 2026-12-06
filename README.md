@@ -321,9 +321,9 @@ panel: **Hosts**, **Snippets** (click to type a saved command, the play button a
 
 | Platform | Get it | State |
 |---|---|---|
-| Windows | `bun run tauri build`, or CI on a `terminal-v*` tag | Built and run (Windows 11): 4.7 MB executable. |
-| macOS, Linux | CI on a `terminal-v*` tag, or build locally | Configured in CI; the workflow has not run yet. |
-| Android | `bun run tauri android build`, or the CI debug APK | Configured; not yet built or run on a device. |
+| Windows | [vpsgui.dev/download](https://vpsgui.dev/download) (`.exe` or `.msi`) | 0.4.0 released; run on Windows 11. |
+| macOS, Linux | `.dmg` (Apple silicon or Intel); AppImage, `.deb` or `.rpm` | 0.4.0 released, built by CI. |
+| Android | Universal `.apk` (arm64, armv7, x86, x86_64) | 0.4.0 released, signed with the project's key; not yet run on a device by the maintainer. |
 | iOS | `bun run tauri ios build` on a Mac with an Apple Developer account | Not built. Needs the publisher's credentials. |
 
 **Security**

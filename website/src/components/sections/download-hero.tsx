@@ -4,7 +4,7 @@ import { Github } from 'lucide-react';
 
 import { PlatformLogo } from '@/components/platform-logos';
 import { Button } from '@/components/ui/button';
-import { latestReleaseUrl, platforms } from '@/data/downloads';
+import { latestReleaseUrl, platforms, TERMINAL_VERSION } from '@/data/downloads';
 import { cn } from '@/lib/utils';
 
 const screenshot = `${import.meta.env.BASE_URL}og.png`;
@@ -51,7 +51,7 @@ export function DownloadHero({ className }: { className?: string }) {
     >
       <div className="flex flex-col justify-center gap-6 px-6 py-16 md:px-12">
         <span className="font-mono text-[11px] tracking-widest text-white/60 uppercase">
-          VPSGUI Terminal
+          VPSGUI Terminal {TERMINAL_VERSION}
         </span>
         <h1 className="text-4xl leading-[1.05] tracking-tight text-balance sm:text-6xl">
           Your servers, on every screen you own

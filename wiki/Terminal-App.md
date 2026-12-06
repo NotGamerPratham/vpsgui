@@ -120,8 +120,11 @@ Ctrl+R and the rest still reach it. **Ctrl+/** shows this list in the app.
 - **What is saved** (hosts, keys' metadata, snippets, settings, trusted host keys) is plain JSON in the
   app's data folder, written atomically so a crash cannot lose it. A damaged file is set aside as
   `*.damaged` instead of blocking the app.
-- **The installers are not code-signed yet**, so Windows SmartScreen says "Unknown publisher" and macOS
-  asks you to confirm the first launch.
+- **Updates are signed.** The app installs an update only if it is signed with the project's update key,
+  whose public half is built into the app; a tampered or substituted download is refused. The Android APK
+  is signed with the project's own key.
+- **The installers carry no Apple or Microsoft developer certificate yet**, so Windows SmartScreen says
+  "Unknown publisher" on the first install and macOS asks you to confirm the first launch.
 
 See the [[Security Model|Security-Model]] for the console and agent side.
 
@@ -150,13 +153,24 @@ it the web view). It has not yet been measured on a 1 GB phone.
 | Windows | [vpsgui.dev/download](https://vpsgui.dev/download) (`.exe` or `.msi`) | Built by CI for every release; run on Windows 11. Unsigned. |
 | macOS | `.dmg` for Apple silicon or Intel | Built by CI for every release. Unsigned and not notarized. |
 | Linux | AppImage, `.deb` or `.rpm` | Built by CI for every release. Needs glibc 2.34 and WebKitGTK 4.1. |
-| Android | The universal `.apk` on [vpsgui.dev/download](https://vpsgui.dev/download) (arm64, armv7, x86, x86_64) | Attached to every release. Debug-signed; not yet run on a device by the maintainer. A store-ready signed build needs the publisher's keystore. |
+| Android | The universal `.apk` on [vpsgui.dev/download](https://vpsgui.dev/download) (arm64, armv7, x86, x86_64) | Attached to every release, signed with the project's key so later versions install over it. Not on Google Play; not yet run on a device by the maintainer. |
 | iOS | `bun run tauri ios build` on a Mac | Not built. Needs a Mac and an Apple Developer account. |
 
 Tested: 29 Rust tests against an in-process SSH server (host-key trust and change, password, key and
 pasted-key sign-in, input, resize, flow control, the connection log, environment and agent requests, the
 startup snippet, SOCKS5 and HTTP proxies, a refusing proxy, a session through a jump host, and the
 keep-awake guard), one run against a real OpenSSH server, and 40 interface tests.
+
+## Releases
+
+| Version | What it brought |
+|---|---|
+| **0.4.0** | One-click updates (download, signature check, install, restart) on Windows, macOS and the Linux AppImage; layout fixed for phones and narrow windows; Android APK signed with the project's key. |
+| 0.3.0 | Host options: jump hosts, SOCKS5/HTTP proxy, OpenSSH certificates, agent forwarding, startup snippet, environment variables, UTF-8. Connection log and failure panel, scheduled commands, one-click VPSGUI install, keyboard shortcuts. |
+| 0.2.0 | SFTP and the SSH Keychain. |
+| 0.1.x | First releases: hosts, snippets, history, themes, host-key verification, the start page. |
+
+Release notes and every file: [GitHub releases](https://github.com/NotGamerPratham/vpsgui/releases).
 
 ## Build it
 
