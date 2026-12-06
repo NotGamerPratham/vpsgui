@@ -73,7 +73,11 @@ ENVEOF
       ln -sf "${SITE}" "${LINK}"
 
       if nginx -t >/dev/null 2>&1; then
-        if have_systemd; then systemctl reload nginx >/dev/null 2>&1 || true; fi
+        # reload only works on a running nginx. Some images ship nginx installed but stopped and disabled
+        # (GitHub's Ubuntu runners do), and then the console would never come up, so start it.
+        if have_systemd; then
+          systemctl reload nginx >/dev/null 2>&1 || systemctl enable --now nginx >/dev/null 2>&1 || true
+        fi
       else
         echo "vpsgui: WARNING - nginx rejected the vpsgui vhost; disabling it so nginx keeps working." >&2
         rm -f "${LINK}"

@@ -35,7 +35,7 @@ fi
 
 reload_nginx() {
   if have_systemd && command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
-    systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx >/dev/null 2>&1 || true
+    systemctl reload nginx >/dev/null 2>&1 || systemctl enable --now nginx >/dev/null 2>&1 || systemctl restart nginx >/dev/null 2>&1 || true
   fi
 }
 
