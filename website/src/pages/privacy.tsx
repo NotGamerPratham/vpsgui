@@ -183,7 +183,7 @@ export default function PrivacyPage() {
               <Reveal key={section.id}>
                 <article id={section.id} className="clay max-w-3xl scroll-mt-24 rounded-2xl p-7">
                   <h2 className="text-[1.125rem]">{section.title}</h2>
-                  <div className="mt-3 space-y-3 text-[0.9375rem] leading-relaxed text-muted-foreground text-pretty">
+                  <div className="mt-3 space-y-3 text-[0.9375rem] leading-relaxed text-muted-foreground text-pretty [overflow-wrap:anywhere]">
                     {section.paragraphs.map((paragraph) => (
                       <p key={paragraph}>{paragraph}</p>
                     ))}

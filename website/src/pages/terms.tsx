@@ -46,7 +46,7 @@ const TERMS_SECTIONS: Array<{
     title: '5. Releases, installers and verification',
     paragraphs: [
       'Official releases are published on GitHub under github.com/NotGamerPratham/vpsgui/releases, with SHA256SUMS published alongside Linux packages and the portable installer script. Always inspect install scripts and verify checksums before running commands as root.',
-      'Pre-built desktop installers for VPSGUI Terminal are currently unsigned, and Android CI builds are debug APKs. You choose whether to trust and run unsigned builds or compile from source yourself.',
+      "The VPSGUI Terminal desktop installers are not signed with an Apple or Microsoft developer certificate, so your system may warn before the first run. In-app updates are signed with the project's own key, which the app checks before installing anything, and the Android APK is signed with the project's key. You choose whether to trust these builds or compile from source yourself.",
     ],
   },
   {
@@ -170,7 +170,7 @@ export default function TermsPage() {
               <Reveal key={section.id}>
                 <article id={section.id} className="clay max-w-3xl scroll-mt-24 rounded-2xl p-7">
                   <h2 className="text-[1.125rem]">{section.title}</h2>
-                  <div className="mt-3 space-y-3 text-[0.9375rem] leading-relaxed text-muted-foreground text-pretty">
+                  <div className="mt-3 space-y-3 text-[0.9375rem] leading-relaxed text-muted-foreground text-pretty [overflow-wrap:anywhere]">
                     {section.paragraphs.map((paragraph) => (
                       <p key={paragraph}>{paragraph}</p>
                     ))}
