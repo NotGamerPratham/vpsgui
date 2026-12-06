@@ -422,10 +422,8 @@ containers, err := c.Docker.Containers(ctx)
 
 ### Rust
 
-Not on crates.io yet; add it from this repository:
-
 ```bash
-cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui
+cargo add vpsgui
 ```
 
 ```rust

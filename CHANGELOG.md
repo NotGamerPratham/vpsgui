@@ -30,8 +30,8 @@ Components carry their own version numbers today:
   against an in-process SSH server and proxy. Not supported: FIDO2/security keys, passkeys, Mosh.
 - **Go and Rust SDKs** (`sdk/go`, `sdk/rust`): typed clients for telemetry, processes, Docker,
   files, exec and accounts, with a raw-JSON call for everything else. CI runs both against a real
-  agent. The Go module is published as `sdk/go/v0.1.0`; the Rust crate publishes from a
-  `sdk/rust/v*` tag once the repository has a crates.io token.
+  agent. Published: the Go module as `sdk/go/v0.1.0`, and the Rust crate `vpsgui` 0.1.0 on
+  crates.io.
 - **VPSGUI Terminal**: a step-by-step connection log in the tab (lookup, each address, handshake,
   server key, sign-in, shell, with timings); a failure panel with the cause, what to check, Retry
   and Copy details; scheduled commands per tab that keep the computer awake while they wait and

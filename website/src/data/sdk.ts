@@ -4,8 +4,7 @@ import { site } from './site';
 
 /**
  * The samples are copied from the SDK READMEs and compile against the SDKs: Node,
- * Python and Go as published, Rust from sdk/rust in this repository (not on crates.io
- * yet). CI runs the Go and Rust SDKs against a real agent. The token is read from the
+ * Python, Go and Rust as published. CI runs the Go and Rust SDKs against a real agent. The token is read from the
  * environment in each one on purpose: it is root-equivalent, and a landing page is the last place a
  * hardcoded-credential example should be normalised.
  */
@@ -78,9 +77,9 @@ for _, ct := range containers {
   {
     id: 'rust',
     label: 'Rust',
-    install: 'cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui',
+    install: 'cargo add vpsgui',
     language: 'rust',
-    registryUrl: `${site.repo}/tree/main/sdk/rust`,
+    registryUrl: 'https://crates.io/crates/vpsgui',
     code: `let c = vpsgui::Client::new(
     "https://vps.example.com/api/v1",
     std::env::var("VPSGUI_AGENT_TOKEN").ok(),

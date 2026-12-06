@@ -1,12 +1,11 @@
 # VPSGUI Rust SDK
 
-A Rust client for the VPSGUI agent API. Blocking, built on `ureq`; from async code, call it in
+A Rust client for the VPSGUI agent API, on [crates.io](https://crates.io/crates/vpsgui) with docs on
+[docs.rs](https://docs.rs/vpsgui). Blocking, built on `ureq`; from async code, call it in
 `spawn_blocking`.
 
-Not on crates.io yet. Add it from the repository:
-
 ```bash
-cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui
+cargo add vpsgui
 ```
 
 ```rust

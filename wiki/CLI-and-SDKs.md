@@ -89,7 +89,7 @@ Full docs: [sdk/python/README.md](https://github.com/NotGamerPratham/vpsgui/blob
 
 ```bash
 go get github.com/NotGamerPratham/vpsgui/sdk/go@latest
-cargo add vpsgui --git https://github.com/NotGamerPratham/vpsgui
+cargo add vpsgui
 ```
 
 Both cover the common calls with types (telemetry, processes, Docker, files, exec, accounts) and give a
@@ -98,8 +98,8 @@ runs both against a real agent on every push.
 
 - **Go** is published as a module: `v0.1.0` (tag `sdk/go/v0.1.0`), served by the Go module proxy, with
   docs on [pkg.go.dev](https://pkg.go.dev/github.com/NotGamerPratham/vpsgui/sdk/go).
-- **Rust** is not on crates.io yet; it builds from the git repository. A `sdk/rust/v*` tag publishes it
-  once the repository has a crates.io token (see Publishing below).
+- **Rust** is published on [crates.io](https://crates.io/crates/vpsgui) as `vpsgui` 0.1.0 (tag
+  `sdk/rust/v0.1.0`), with docs on [docs.rs](https://docs.rs/vpsgui).
 
 Full docs: [sdk/go](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/go/README.md),
 [sdk/rust](https://github.com/NotGamerPratham/vpsgui/blob/main/sdk/rust/README.md).
