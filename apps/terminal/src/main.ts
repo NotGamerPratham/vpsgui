@@ -46,27 +46,10 @@ async function main(): Promise<void> {
   });
   const keybar = mountKeybar($('#keybar'), sessions);
 
-  let home!: Panel;
-  let side!: Panel;
-
   const openSftpFor = (host?: Host) => {
     setView('sftp');
     if (host) void sftp.openHost(host);
   };
-
-  const sftp = new SftpView($('#sftp'), {
-    api,
-    sessions,
-    getHosts: () => home.getHosts(),
-    onHome: () => setView('home'),
-    onOpenTerminal: (host) => {
-      setView('term');
-      void sessions.open(host).then(() => {
-        home.refresh();
-        side.refresh();
-      });
-    },
-  });
 
   const syncAll = () => {
     void Promise.all([home.load(), side.load()]).then(() => sftp.syncHosts());
@@ -88,8 +71,22 @@ async function main(): Promise<void> {
     onOpenSftp: (host: Host) => openSftpFor(host),
     onDataChanged: syncAll,
   };
-  home = new Panel($('#home-panel'), deps);
-  side = new Panel($('#panel'), deps);
+  const home = new Panel($('#home-panel'), deps);
+  const side = new Panel($('#panel'), deps);
+
+  const sftp = new SftpView($('#sftp'), {
+    api,
+    sessions,
+    getHosts: () => home.getHosts(),
+    onHome: () => setView('home'),
+    onOpenTerminal: (host) => {
+      setView('term');
+      void sessions.open(host).then(() => {
+        home.refresh();
+        side.refresh();
+      });
+    },
+  });
 
   mountSponsor($('#sponsor'), api);
   mountUpdate($('#update') as HTMLButtonElement, api);
