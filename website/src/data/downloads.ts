@@ -10,6 +10,12 @@ import { site } from './site';
  */
 export type PlatformId = 'windows' | 'linux' | 'macos' | 'android' | 'iphone';
 
+/** A file a visitor can download straight away. */
+export interface DirectDownload {
+  label: string;
+  href: string;
+}
+
 export interface PlatformInfo {
   id: PlatformId;
   name: string;
@@ -22,8 +28,14 @@ export interface PlatformInfo {
   /** Primary button. */
   href: string;
   cta: string;
+  /** Direct links to the release files, when the platform has them. */
+  direct?: DirectDownload[];
   steps: string[];
 }
+
+/** The terminal release the direct links point at. Bump it, and the tag, together. */
+export const TERMINAL_VERSION = '0.1.0';
+const file = (name: string) => `${site.repo}/releases/download/terminal-v${TERMINAL_VERSION}/${name}`;
 
 export const releasesUrl = `${site.repo}/releases`;
 // The releases page, not /releases/latest: until a release is published, /latest is a 404, and the
@@ -42,8 +54,12 @@ export const platforms: PlatformInfo[] = [
     status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
+    direct: [
+      { label: 'Installer (.exe)', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_x64-setup.exe`) },
+      { label: 'MSI', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_x64_en-US.msi`) },
+    ],
     steps: [
-      'Open the releases page, choose the newest terminal-v* release, and pick the .msi or the -setup.exe asset.',
+      'Download the installer above (or pick a file from the releases page).',
       'Run it. The installers are not code-signed yet, so SmartScreen asks you to confirm.',
       'Add a host, and the first connection pins its SSH host key.',
     ],
@@ -56,8 +72,13 @@ export const platforms: PlatformInfo[] = [
     status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
+    direct: [
+      { label: 'AppImage', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_amd64.AppImage`) },
+      { label: '.deb', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_amd64.deb`) },
+      { label: '.rpm', href: file(`VPSGUI.Terminal-${TERMINAL_VERSION}-1.x86_64.rpm`) },
+    ],
     steps: [
-      'Open the releases page, choose the newest terminal-v* release, and pick the .AppImage, .deb or .rpm asset.',
+      'Download the AppImage, .deb or .rpm above.',
       'AppImage: chmod +x it and run it. deb and rpm install with your package manager.',
       'The app needs WebKitGTK 4.1, which most current distributions ship.',
     ],
@@ -70,8 +91,12 @@ export const platforms: PlatformInfo[] = [
     status: 'Built by CI on every terminal-v* tag, attached to a release once it is published.',
     href: latestReleaseUrl,
     cta: 'Download from GitHub',
+    direct: [
+      { label: 'Apple silicon (.dmg)', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_aarch64.dmg`) },
+      { label: 'Intel (.dmg)', href: file(`VPSGUI.Terminal_${TERMINAL_VERSION}_x64.dmg`) },
+    ],
     steps: [
-      'Open the releases page, choose the newest terminal-v* release, and pick the aarch64 .dmg (Apple silicon) or the x64 .dmg (Intel).',
+      'Download the .dmg for your chip: Apple silicon for an M-series Mac, Intel for an older one.',
       'The app is not notarized yet, so open it with right-click, then Open, the first time.',
       'Add a host, and the first connection pins its SSH host key.',
     ],

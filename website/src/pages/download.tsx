@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ExternalLink, Github } from 'lucide-react';
+import { Download, ExternalLink, Github } from 'lucide-react';
 
 import { PlatformLogo } from '@/components/platform-logos';
 import { Reveal } from '@/components/reveal';
@@ -123,7 +123,15 @@ export default function DownloadPage() {
               </ol>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Button asChild size="lg">
+                {current.direct?.map((d, i) => (
+                  <Button asChild size="lg" variant={i === 0 ? 'default' : 'outline'} key={d.href}>
+                    <a href={d.href} rel="noreferrer noopener">
+                      <Download aria-hidden />
+                      {d.label}
+                    </a>
+                  </Button>
+                ))}
+                <Button asChild size="lg" variant={current.direct ? 'outline' : 'default'}>
                   <a href={current.href} target="_blank" rel="noreferrer noopener">
                     <Github aria-hidden />
                     {current.cta}
