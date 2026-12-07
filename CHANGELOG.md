@@ -23,6 +23,9 @@ Components carry their own version numbers today:
 
 ### Added
 
+- **Promo video project** (`video/`, Remotion): a 54-second film synced to the music at 125 BPM, using screenshots
+  of the real console, cuts on the bar line, and sound effects synthesised in code. See [[Development]].
+
 - **VPSGUI Terminal 0.4.0** (released): one-click updates on Windows, macOS and the Linux AppImage
   (download, verify the signature against the key built into the app, install, restart; it asks first
   when sessions are open or commands are scheduled). Publishing a `terminal-v*` release updates the

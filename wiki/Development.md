@@ -102,6 +102,18 @@ Each has a destructive smoke test (`scripts/smoke-*.sh`) that installs it on a r
 runs against a real OpenSSH server: set `VPSGUI_TEST_SSH=host:port:user:/path/to/key` and run
 `cargo test -- --ignored`. See [[Terminal App|Terminal-App]].
 
+## The promo video
+
+`video/` is a Remotion project (its own dependencies) that renders the 54-second promo. From that folder:
+`bun install`, `bun run studio` to preview, `bun run render` for `out/vpsgui-promo.mp4`.
+
+- **Beat sync.** The music is 125 BPM; `src/beat.ts` holds the grid, and every scene is a whole number of
+  bars with its cut on the bar line (`BARS` in `src/Root.tsx`).
+- **Real data only.** The console scenes use screenshots of the real console running against a real
+  agent, with public IP addresses blurred. Do not substitute invented numbers.
+- **Sound.** Music is CC0 (see `public/music/CREDITS.md`). Sound effects are synthesised by
+  `python scripts/make-sfx.py` into `public/sfx/`, and placed against the timeline in `SFX` in `src/Root.tsx`.
+
 ## Contributing
 
 Fork, branch, commit, push, open a pull request. Full guide:
