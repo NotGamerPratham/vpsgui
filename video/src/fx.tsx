@@ -204,3 +204,42 @@ export const useEnter = (delay = 0, config = { damping: 15, stiffness: 120 }) =>
   const { fps } = useVideoConfig();
   return spring({ frame: frame - delay, fps, config });
 };
+
+/**
+ * A slot-machine word list: the current word is lit, its neighbours sit dimmed above and below,
+ * and the column rolls to the next word so it lands exactly on each frame in `at` (pass beats).
+ */
+export const WordRoller: React.FC<{
+  words: string[];
+  at: number[];
+  enter?: number;
+  lineHeight: number;
+  width: number;
+  active?: string;
+  dim?: string;
+}> = ({ words, at, enter = 0, lineHeight, width, active = C.accent, dim = 'rgba(255,255,255,0.32)' }) => {
+  const frame = useCurrentFrame();
+  let pos = 0;
+  for (let k = 1; k < words.length; k++) {
+    pos += interpolate(frame, [at[k] - 7, at[k]], [0, 1], { ...clamp, easing: Easing.bezier(0.6, 0, 0.2, 1.25) });
+  }
+  const shown = interpolate(frame, [enter, enter + 12], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const mask = 'linear-gradient(to bottom, transparent 0%, #000 34%, #000 66%, transparent 100%)';
+  return (
+    <span style={{ position: 'relative', display: 'inline-block', width, height: lineHeight, opacity: shown, filter: `blur(${(1 - shown) * 12}px)` }}>
+      <span style={{ position: 'absolute', left: 0, right: 0, top: -lineHeight, height: lineHeight * 3, overflow: 'hidden', WebkitMaskImage: mask, maskImage: mask }}>
+        <span style={{ position: 'absolute', left: 0, top: lineHeight * (1 - pos), display: 'flex', flexDirection: 'column' }}>
+          {words.map((w, i) => {
+            const d = Math.abs(i - pos);
+            const lit = Math.max(0, 1 - d * 1.6);
+            return (
+              <span key={w} style={{ height: lineHeight, lineHeight: `${lineHeight}px`, whiteSpace: 'nowrap', color: lit > 0.5 ? active : dim, opacity: Math.max(0.35 + 0.65 * lit, 1 - d * 0.5), filter: `blur(${Math.min(d, 1) * 1.5}px)` }}>
+                {w}
+              </span>
+            );
+          })}
+        </span>
+      </span>
+    </span>
+  );
+};

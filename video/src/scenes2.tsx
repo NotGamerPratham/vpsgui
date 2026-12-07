@@ -3,6 +3,7 @@ import { Fingerprint, KeyRound, RefreshCw, ShieldCheck, Smartphone, Monitor, Lap
 import { BrushCanvas } from './BrushCanvas';
 import { Aurora, BlurText, DecryptedText, Particles, ShinyText, SplitText, useEnter } from './fx';
 import { C, display, hand, mono, sans, W, H } from './theme';
+import { beat } from './beat';
 
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
@@ -26,11 +27,11 @@ export const TerminalApp: React.FC = () => {
   const phone = spring({ frame: frame - 25, fps, config: { damping: 14, stiffness: 80 } });
   const lines = typed(
     [
-      { text: '$ ssh pratham@NotGamerPratham', at: 18 },
-      { text: 'New host key  ED25519  SHA256:TtOVNFEUdOrH…Czpz7d7E', at: 60, instant: true },
-      { text: 'Trust this server?  [ Verify ]  ✓ fingerprint matched', at: 74, instant: true },
-      { text: 'Welcome to Ubuntu 26.04.1 LTS', at: 96, instant: true },
-      { text: 'pratham@NotGamerPratham:~$ systemctl status nginx', at: 104 },
+      { text: '$ ssh pratham@NotGamerPratham', at: beat(1) },
+      { text: 'New host key  ED25519  SHA256:TtOVNFEUdOrH…Czpz7d7E', at: beat(4), instant: true },
+      { text: 'Trust this server?  [ Verify ]  ✓ fingerprint matched', at: beat(5), instant: true },
+      { text: 'Welcome to Ubuntu 26.04.1 LTS', at: beat(6), instant: true },
+      { text: 'pratham@NotGamerPratham:~$ systemctl status nginx', at: beat(7) },
     ],
     frame,
   );
@@ -163,15 +164,15 @@ export const Sdks: React.FC = () => {
   const frame = useCurrentFrame();
   const lines = typed(
     [
-      { text: '$ curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh', at: 6 },
-      { text: '$ sudo sh vpsgui-install.sh', at: 58 },
-      { text: 'vpsgui-install: checksum OK.', at: 78, instant: true },
-      { text: 'vpsgui-install: done.', at: 84, instant: true },
-      { text: '$ vpsgui status', at: 92 },
-      { text: 'cpu   --------------------   0%  12 cores', at: 110, instant: true },
-      { text: 'mem   #-------------------   3%  27.4 GB', at: 113, instant: true },
-      { text: 'disk  --------------------   2%  1006.9 GB', at: 116, instant: true },
-      { text: '  x systemd units - 2 failed unit(s)', at: 122, instant: true },
+      { text: '$ curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh', at: beat(0) },
+      { text: '$ sudo sh vpsgui-install.sh', at: beat(3) },
+      { text: 'vpsgui-install: checksum OK.', at: beat(4.5), instant: true },
+      { text: 'vpsgui-install: done.', at: beat(5), instant: true },
+      { text: '$ vpsgui status', at: beat(5.5) },
+      { text: 'cpu   --------------------   0%  12 cores', at: beat(6.5), instant: true },
+      { text: 'mem   #-------------------   3%  27.4 GB', at: beat(6.75), instant: true },
+      { text: 'disk  --------------------   2%  1006.9 GB', at: beat(7), instant: true },
+      { text: '  x systemd units - 2 failed unit(s)', at: beat(7.5), instant: true },
     ],
     frame,
     1.8,
@@ -191,11 +192,11 @@ export const Sdks: React.FC = () => {
         ))}
       </div>
       <div style={{ position: 'absolute', top: 730, width: '100%', textAlign: 'center', color: C.dim, fontSize: 30 }}>
-        <BlurText text="A vpsgui CLI and SDKs for" delay={70} />
+        <BlurText text="A vpsgui CLI and SDKs for" delay={beat(8)} />
       </div>
       <div style={{ position: 'absolute', top: 800, width: '100%', display: 'flex', justifyContent: 'center', gap: 22 }}>
         {LANGS.map(([name, color], i) => {
-          const s = useEnter(82 + i * 6, { damping: 10, stiffness: 140 });
+          const s = useEnter(beat(8.5 + i * 0.5) - 2, { damping: 10, stiffness: 140 });
           return (
             <div key={name} style={{ padding: '18px 34px', borderRadius: 16, background: `${color}22`, border: `2px solid ${color}`, color: C.text, fontSize: 36, fontWeight: 700, transform: `translateY(${(1 - s) * 120}px) rotate(${(1 - s) * (i % 2 ? 10 : -10)}deg)`, opacity: s }}>
               {name}
