@@ -1,6 +1,6 @@
 [package]
 name = "vpsgui-terminal"
-version = "0.5.0"
+version = "0.5.1"
 description = "A minimal SSH terminal for VPS hosts, for desktop and mobile"
 authors = ["NotGamerPratham"]
 license = "MIT"

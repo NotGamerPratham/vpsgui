@@ -954,42 +954,107 @@ export function securityAndTunnelsDialog(
       );
     };
 
+    type Preset = { kind: ForwardKind; lp: number; host: string; rp: number };
+    const presetKey = `vpsgui.forwards.${host.id}`;
+    const loadPresets = (): Preset[] => {
+      try {
+        const v = JSON.parse(localStorage.getItem(presetKey) ?? '[]');
+        return Array.isArray(v) ? v : [];
+      } catch {
+        return [];
+      }
+    };
+    const describe = (p: Preset) =>
+      p.kind === 'dynamic'
+        ? `SOCKS5 proxy on 127.0.0.1:${p.lp}`
+        : p.kind === 'remote'
+          ? `server ${p.rp || 'any port'} -> ${p.host}:${p.lp}`
+          : `127.0.0.1:${p.lp} -> ${p.host}:${p.rp}`;
+
+    const start = async (p: Preset) => {
+      errEl.hidden = true;
+      try {
+        const opened = await api.tunnelOpen(host.id, p.lp, p.host, p.rp, p.kind);
+        toast(
+          p.kind === 'dynamic'
+            ? `SOCKS5 proxy open on 127.0.0.1:${opened.localPort}`
+            : p.kind === 'remote'
+              ? `The server is listening on 127.0.0.1:${opened.remotePort}`
+              : `Encrypted tunnel open on 127.0.0.1:${opened.localPort}`,
+        );
+        await refreshTunnels();
+      } catch (e) {
+        errEl.textContent = asConnectError(e).message;
+        errEl.hidden = false;
+      }
+    };
+
+    /** The form as a forward, or null (with the reason shown) when a port is not valid. */
+    const readForm = (): Preset | null => {
+      errEl.hidden = true;
+      const kind = kindSel.value as ForwardKind;
+      const lp = Number(localPortIn.value);
+      const rp = kind === 'dynamic' ? 0 : Number(remotePortIn.value);
+      // -R: the server's port may be 0 (its choice) but the local target needs a real one.
+      const badLocal = !Number.isInteger(lp) || lp < (kind === 'remote' ? 1 : 0) || lp > 65535;
+      const badRemote = kind !== 'dynamic' && (!Number.isInteger(rp) || rp < (kind === 'remote' ? 0 : 1) || rp > 65535);
+      if (badLocal || badRemote) {
+        errEl.textContent = 'Enter valid port numbers (1-65535).';
+        errEl.hidden = false;
+        return null;
+      }
+      return { kind, lp, host: remoteHostIn.value.trim() || '127.0.0.1', rp };
+    };
+
+    const savedEl = h('div', { class: 'tunnel-list' });
+    const renderSaved = () => {
+      const all = loadPresets();
+      savedEl.replaceChildren(
+        ...all.map((p, i) =>
+          h(
+            'div',
+            { class: 'tunnel-row' },
+            h('div', { class: 'tunnel-meta' }, h('span', { class: 'mono', text: describe(p) }), h('span', { class: 'sub', text: 'Saved on this computer' })),
+            h('button', { type: 'button', class: 'copybtn', onclick: () => void start(p) }, 'Start'),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'ghost',
+                onclick: () => {
+                  localStorage.setItem(presetKey, JSON.stringify(all.filter((_, j) => j !== i)));
+                  renderSaved();
+                },
+              },
+              'Remove',
+            ),
+          ),
+        ),
+      );
+    };
+    renderSaved();
+
     const addTunnelBtn = h(
+      'button',
+      { type: 'button', class: 'copybtn', onclick: () => { const p = readForm(); if (p) void start(p); } },
+      icon('tunnel', 14),
+      'Start tunnel',
+    );
+    const saveTunnelBtn = h(
       'button',
       {
         type: 'button',
-        class: 'copybtn',
-        onclick: async () => {
-          errEl.hidden = true;
-          const kind = kindSel.value as ForwardKind;
-          const lp = Number(localPortIn.value);
-          const rp = kind === 'dynamic' ? 0 : Number(remotePortIn.value);
-          // -R: the server's port may be 0 (its choice) but the local target needs a real one.
-          const badLocal = !Number.isInteger(lp) || lp < (kind === 'remote' ? 1 : 0) || lp > 65535;
-          const badRemote = kind !== 'dynamic' && (!Number.isInteger(rp) || rp < (kind === 'remote' ? 0 : 1) || rp > 65535);
-          if (badLocal || badRemote) {
-            errEl.textContent = 'Enter valid port numbers (1-65535).';
-            errEl.hidden = false;
-            return;
-          }
-          try {
-            const opened = await api.tunnelOpen(host.id, lp, remoteHostIn.value.trim() || '127.0.0.1', rp, kind);
-            toast(
-              kind === 'dynamic'
-                ? `SOCKS5 proxy open on 127.0.0.1:${opened.localPort}`
-                : kind === 'remote'
-                  ? `The server is listening on 127.0.0.1:${opened.remotePort}`
-                  : `Encrypted tunnel open on 127.0.0.1:${opened.localPort}`,
-            );
-            await refreshTunnels();
-          } catch (e) {
-            errEl.textContent = asConnectError(e).message;
-            errEl.hidden = false;
-          }
+        class: 'ghost',
+        onclick: () => {
+          const p = readForm();
+          if (!p) return;
+          const all = loadPresets().filter((q) => describe(q) !== describe(p));
+          localStorage.setItem(presetKey, JSON.stringify([...all, p]));
+          renderSaved();
+          toast('Forward saved for this host');
         },
       },
-      icon('tunnel', 14),
-      'Start tunnel',
+      'Save for later',
     );
 
     // The same three inputs mean different things per type, so the form is laid out again on a change.
@@ -1042,8 +1107,9 @@ export function securityAndTunnelsDialog(
         errEl,
         field('Type', kindSel, 'Remote (-R) listens on 127.0.0.1 of the server only, and needs AllowTcpForwarding there.'),
         formEl,
-        h('div', { class: 'inline-acts' }, addTunnelBtn),
+        h('div', { class: 'inline-acts' }, addTunnelBtn, saveTunnelBtn),
         tunnelListEl,
+        savedEl,
       ],
       h('div', { class: 'actions' }, doneBtn),
       finish,
