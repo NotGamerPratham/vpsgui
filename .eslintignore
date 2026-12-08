@@ -9,3 +9,7 @@ sdk/node/dist/
 sdk/python/
 public/service-worker.js
 run.sh
+
+# The promo video is a separate Remotion project. Its scenes call Remotion hooks inside .map(),
+# which is fine there (frame-driven, fixed-length lists) but trips the React hooks rule.
+video
