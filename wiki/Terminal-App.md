@@ -2,7 +2,7 @@
 
 A small SSH terminal for your servers. One app for Windows, macOS, Linux, Android and iOS. It lives in
 [`apps/terminal`](https://github.com/NotGamerPratham/vpsgui/tree/main/apps/terminal). The current
-release is **0.4.0**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
+release is **0.5.0**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
 
 It is a separate thing from the console's terminal. The console runs commands **through the agent over
 HTTP** (no interactive programs, no SSH). VPSGUI Terminal is a **real SSH client**, so it works with any
@@ -79,7 +79,20 @@ Not supported: FIDO2 security keys, passkeys ("SSH ID") and Mosh.
 - **Install VPSGUI on this host** (the package button, or Ctrl+Shift+I): shows the exact command, then
   types it into the shell. It downloads the installer from vpsgui.dev to a file and runs it as root
   (directly, or with `sudo`). The installer itself asks before it changes anything.
-- **Port tunnels** (the shield button): local forwards (`-L`) bound to `127.0.0.1` only.
+- **Port forwarding** (the shield button, or Ctrl+Shift+P): a local forward (`-L`, a port here reaches a service
+  on the server) or a dynamic forward (`-D`, a SOCKS5 proxy here that goes out through the server). Both
+  bind to `127.0.0.1` only. Remote forwards (`-R`) are not available: the SSH library this app is pinned to
+  only offers them through a mutable handle, which sessions share.
+- **Local terminals** (the **+** on the tab strip, the terminal button in the hosts list, or Ctrl+Shift+L, desktop
+  only): a shell on this computer (PowerShell, Command Prompt, Git Bash, or your login shell), a **WSL**
+  distribution on Windows (listed from `wsl.exe -l`), or a **serial port** with baud rate and, under
+  *Advanced*, data bits, stop bits, flow control (none, RTS/CTS, XON/XOFF) and parity. They open as tabs
+  beside your SSH sessions, and broadcast, find, copy and paste, scheduled commands and snippets work in them.
+  SFTP, port forwarding and the live server panel are SSH-only.
+- **Copy and paste with the mouse**: select text and right-click to copy it; right-click with nothing
+  selected to paste. Hold Shift for the full menu, or set *Right-click* to *Open the menu* in Settings.
+- **Snippets, right-click**: Run, Edit, Run in all tabs (asks first), Paste (types it without Enter), Copy,
+  View more, Remove.
 - **Broadcast**: with two or more tabs open, type into all of them at once.
 - **Updates** (from 0.4.0): on Windows, macOS and the Linux AppImage, *Check for updates* finds a newer
   release and one click downloads it, checks its signature against the key built into the app (a file
@@ -104,6 +117,12 @@ Ctrl+R and the rest still reach it. **Ctrl+/** shows this list in the app.
 | Ctrl+Shift+F | Find a host |
 | Ctrl+Shift+S | Schedule a command |
 | Ctrl+Shift+I | Install VPSGUI on this host |
+| Ctrl+Shift+L | New local, WSL or serial terminal |
+| Ctrl+Shift+P | Port forwarding for this host |
+| Ctrl+Shift+K | Clear the screen |
+| Ctrl+Shift+A | Select all output |
+| Ctrl+Shift+E | Show or hide the side panel |
+| Ctrl+Shift++, Ctrl+Shift+-, Ctrl+Shift+0 | Bigger text, smaller text, reset |
 | Ctrl+, | Settings |
 
 ## Security
@@ -165,7 +184,8 @@ keep-awake guard), one run against a real OpenSSH server, and 40 interface tests
 
 | Version | What it brought |
 |---|---|
-| **0.4.0** | One-click updates (download, signature check, install, restart) on Windows, macOS and the Linux AppImage; layout fixed for phones and narrow windows; Android APK signed with the project's key. |
+| **0.5.0** | Local, WSL and serial terminals; SOCKS5 (`-D`) forwarding; right-click to copy and paste; a right-click menu for snippets (including Run in all tabs); a tab strip with icons and a + button; shortcuts for new terminal, forwarding, clear, select all, panel and text size. |
+| 0.4.0 | One-click updates (download, signature check, install, restart) on Windows, macOS and the Linux AppImage; layout fixed for phones and narrow windows; Android APK signed with the project's key. |
 | 0.3.0 | Host options: jump hosts, SOCKS5/HTTP proxy, OpenSSH certificates, agent forwarding, startup snippet, environment variables, UTF-8. Connection log and failure panel, scheduled commands, one-click VPSGUI install, keyboard shortcuts. |
 | 0.2.0 | SFTP and the SSH Keychain. |
 | 0.1.x | First releases: hosts, snippets, history, themes, host-key verification, the start page. |

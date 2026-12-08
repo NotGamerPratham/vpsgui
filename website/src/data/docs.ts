@@ -528,6 +528,7 @@ for ct in c.containers()? {
           'Output is flow-controlled, scrollback is bounded (smaller on low-memory devices), and animation is limited to transform and opacity, off for reduced motion.',
           'Each connection writes its steps into the tab as they happen (lookup, each address tried, handshake, server key, sign-in, shell), and a failure says what to check, with Retry and Copy details.',
           'Per host: a jump host (ssh -J, up to three hops; the jump host signs in with its saved key), a SOCKS5 or HTTP CONNECT proxy without a password, an OpenSSH certificate, agent forwarding (off unless turned on), a startup snippet, environment variables and a UTF-8 locale. Not supported: FIDO2 keys, passkeys, Mosh.',
+          'Since 0.5.0 (desktop): local shells, WSL distributions and serial ports open as tabs beside SSH sessions; right-click copies a selection or pastes; snippets have a right-click menu with Run in all tabs; and port forwarding covers local (-L) and dynamic SOCKS5 (-D). Remote (-R) is not available.',
           'Updates install themselves from 0.4.0 (Windows, macOS, Linux AppImage): one click downloads the new version, checks its signature against the key built into the app, installs it and restarts. A .deb/.rpm install opens the installer instead, and Android opens the new APK.',
           'Also: SFTP, a Keychain for SSH keys, scheduled commands that keep the computer awake while they wait, a one-click VPSGUI install on the connected host, and keyboard shortcuts (Ctrl+/ lists them).',
         ],

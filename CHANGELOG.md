@@ -23,6 +23,12 @@ Components carry their own version numbers today:
 
 ### Added
 
+- **VPSGUI Terminal 0.5.0**: local terminals as tabs (a shell on this computer, a WSL distribution on Windows,
+  or a serial port with baud rate, data and stop bits, parity and flow control; desktop only), dynamic
+  port forwarding (`-D`, a SOCKS5 proxy) beside local (`-L`), right-click to copy a selection or paste,
+  a snippet right-click menu (Run, Edit, Run in all tabs, Paste, Copy, View more, Remove), tabs with icons
+  and a + button, and new shortcuts (new terminal, forwarding, clear, select all, panel, text size).
+  Remote forwarding (`-R`) is not included.
 - **CLI 1.4.0: saved SSH devices** (`vpsgui device`, `ssh`, `scp`, `sftp`, `forward`, `snippet`, `key`,
   `known-hosts`). A password is asked once and stored with the device in `~/.vpsgui/devices` (`0600`), then
   supplied to OpenSSH through `SSH_ASKPASS`, so it is never asked again. Carries the Terminal app's host
