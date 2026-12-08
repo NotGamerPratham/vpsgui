@@ -27,8 +27,8 @@ Components carry their own version numbers today:
   `known-hosts`). A password is asked once and stored with the device in `~/.vpsgui/devices` (`0600`), then
   supplied to OpenSSH through `SSH_ASKPASS`, so it is never asked again. Carries the Terminal app's host
   features without its theme: jump chains, proxy, user certificates, agent forwarding, startup snippet,
-  environment variables, UTF-8, snippets, key generation and install, trusted host fingerprints. Node CLI only
-  for now; the Python CLI keeps 1.3.0.
+  environment variables, UTF-8, snippets, key generation and install, trusted host fingerprints. Both CLIs (Node and
+  Python, 1.4.0) share the device files.
 - **Promo video project** (`video/`, Remotion): a 54-second film synced to the music at 125 BPM, using screenshots
   of the real console, cuts on the bar line, and sound effects synthesised in code. See [[Development]].
 

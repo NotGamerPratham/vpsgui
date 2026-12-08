@@ -315,8 +315,7 @@ saved profile, so nothing touches the disk. `VPSGUI_API_URL` accepts the same fo
 
 Devices carry the VPSGUI Terminal app's host features (jump hosts, proxy, agent forwarding, startup snippet,
 environment variables, user certificates, UTF-8) without its theme. A saved password sits in a plain `0600`
-file, so prefer `--key`, or pass `--no-save-password` to be asked each time. The Python CLI does not have the
-device commands yet; use the npm one.
+file, so prefer `--key`, or pass `--no-save-password` to be asked each time.
 
 Every command takes `--profile <name>`. Output is plain text when piped, colour only on a terminal, and
 `NO_COLOR` is respected.

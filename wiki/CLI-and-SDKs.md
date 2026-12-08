@@ -82,7 +82,7 @@ vpsgui forward web --local 8080:localhost:80
 - **Host keys:** the first connection records the fingerprint in `~/.vpsgui/known_hosts`
   (`vpsgui known-hosts`); a changed key is refused until you run `vpsgui known-hosts rm <host>`.
 - It needs the OpenSSH client (`ssh`, `scp`, `sftp`, `ssh-keygen`) on your `PATH`. Windows 10 and later have it
-  as an optional feature. The Python CLI does not include these commands yet.
+  as an optional feature.
 
 ## Node.js / TypeScript SDK
 
