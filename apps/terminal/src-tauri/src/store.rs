@@ -128,6 +128,10 @@ fn default_line_height() -> f32 {
 fn default_cursor_style() -> String {
     "block".into()
 }
+fn default_right_click() -> String {
+    "paste".into()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -177,6 +181,9 @@ pub struct Settings {
     pub bell_mode: String,
     #[serde(default)]
     pub copy_on_select: bool,
+    /// "paste" (right-click copies a selection or pastes) or "menu".
+    #[serde(default = "default_right_click")]
+    pub right_click: String,
     #[serde(default = "default_true")]
     pub command_guard: bool,
     #[serde(default)]
@@ -201,6 +208,7 @@ impl Default for Settings {
             screen_reader_mode: false,
             bell_mode: default_bell_mode(),
             copy_on_select: false,
+            right_click: default_right_click(),
             command_guard: true,
             idle_timeout_mins: 0,
         }

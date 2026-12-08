@@ -516,6 +516,14 @@ export type ShortcutAction =
   | 'install'
   | 'settings'
   | 'help'
+  | 'local'
+  | 'forward'
+  | 'clear'
+  | 'selectall'
+  | 'panel'
+  | 'zoomin'
+  | 'zoomout'
+  | 'zoomreset'
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface Shortcut {
@@ -542,6 +550,14 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'search', keys: 'Mod+Shift+F', label: 'Find in the output (in a tab) or find a host' },
   { action: 'schedule', keys: 'Mod+Shift+S', label: 'Schedule a command' },
   { action: 'install', keys: 'Mod+Shift+I', label: 'Install VPSGUI on this host' },
+  { action: 'local', keys: 'Mod+Shift+L', label: 'New local, WSL or serial terminal' },
+  { action: 'forward', keys: 'Mod+Shift+P', label: 'Port forwarding for this host' },
+  { action: 'clear', keys: 'Mod+Shift+K', label: 'Clear the screen' },
+  { action: 'selectall', keys: 'Mod+Shift+A', label: 'Select all output' },
+  { action: 'panel', keys: 'Mod+Shift+E', label: 'Show or hide the side panel' },
+  { action: 'zoomin', keys: 'Mod+Shift++', label: 'Bigger text' },
+  { action: 'zoomout', keys: 'Mod+Shift+-', label: 'Smaller text' },
+  { action: 'zoomreset', keys: 'Mod+Shift+0', label: 'Reset text size' },
   { action: 'settings', keys: 'Mod+,', label: 'Settings' },
   { action: 'help', keys: 'Mod+/', label: 'Show these shortcuts' },
 ];
@@ -583,8 +599,17 @@ export function matchShortcut(e: KeyLike, mac: boolean): ShortcutAction | null {
     f: 'search',
     s: 'schedule',
     i: 'install',
+    l: 'local',
+    p: 'forward',
+    k: 'clear',
+    a: 'selectall',
+    e: 'panel',
   };
   if (key === '?') return 'help';
+  // + and - and 0 sit on different keys per layout: go by what the key says, or its position.
+  if (key === '+' || key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 'zoomin';
+  if (key === '_' || key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') return 'zoomout';
+  if (key === ')' || key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') return 'zoomreset';
   return byLetter[code] ?? null;
 }
 

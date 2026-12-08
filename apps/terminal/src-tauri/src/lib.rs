@@ -4,6 +4,11 @@
 //! keypair files, and saved hosts/snippets); the window is a thin interface over Tauri IPC.
 
 mod awake;
+#[cfg(desktop)]
+mod local;
+#[cfg(not(desktop))]
+#[path = "local_mobile.rs"]
+mod local;
 mod monitor;
 mod picker;
 mod sftp;
@@ -27,6 +32,7 @@ struct AppState {
     sftp: Arc<SftpSessions>,
     monitor: Arc<MonitorService>,
     awake: Arc<awake::Awake>,
+    local: Arc<local::LocalSessions>,
 }
 
 fn text<E: std::fmt::Display>(e: E) -> String {
@@ -210,6 +216,9 @@ async fn ssh_connect(
 // async: Tauri runs a plain command on the main thread, where a keystroke would queue behind
 // drawing. On the async runtime it goes straight to the session.
 async fn ssh_write(state: State<'_, AppState>, id: String, data: Vec<u8>) -> Result<(), String> {
+    if state.local.has(&id) {
+        return state.local.write(&id, &data);
+    }
     state.sessions.write(&id, data)
 }
 
@@ -221,12 +230,61 @@ async fn ssh_ack(state: State<'_, AppState>, id: String, bytes: usize) -> Result
 }
 
 #[tauri::command]
+fn local_shells() -> Vec<local::ShellInfo> {
+    local::shells()
+}
+
+/// A shell on this computer, or a WSL distribution, in a pseudo-terminal. Output streams to `on_data`.
+#[tauri::command]
+async fn local_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    shell: String,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<InvokeResponseBody>,
+) -> Result<String, String> {
+    let sink: local::Sink = Box::new(move |bytes| on_data.send(InvokeResponseBody::Raw(bytes)).is_ok());
+    state.local.open_shell(&shell, cols, rows, sink, local_end(app))
+}
+
+#[tauri::command]
+fn serial_ports() -> Result<Vec<local::PortInfo>, String> {
+    local::serial_ports()
+}
+
+#[tauri::command]
+async fn serial_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: local::SerialArgs,
+    on_data: Channel<InvokeResponseBody>,
+) -> Result<String, String> {
+    let sink: local::Sink = Box::new(move |bytes| on_data.send(InvokeResponseBody::Raw(bytes)).is_ok());
+    state.local.open_serial(&args, sink, local_end(app))
+}
+
+/// A local process or serial port ended by itself: the window shows it like a closed connection.
+fn local_end(app: AppHandle) -> local::OnEnd {
+    Arc::new(move |id, reason| {
+        let _ = app.emit("ssh-closed", Closed { id, reason });
+    })
+}
+
+#[tauri::command]
 async fn ssh_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> Result<(), String> {
+    if state.local.has(&id) {
+        return state.local.resize(&id, cols, rows);
+    }
     state.sessions.resize(&id, cols, rows)
 }
 
 #[tauri::command]
 fn ssh_close(state: State<'_, AppState>, id: String) {
+    if state.local.has(&id) {
+        state.local.close(&id);
+        return;
+    }
     state.sessions.close(&id);
 }
 
@@ -260,7 +318,12 @@ async fn tunnel_open(
     local_port: u16,
     remote_host: String,
     remote_port: u16,
+    kind: Option<String>,
 ) -> Result<TunnelInfo, String> {
+    let kind = kind.unwrap_or_else(|| "local".into());
+    if !matches!(kind.as_str(), "local" | "dynamic") {
+        return Err("Unknown forward type.".into());
+    }
     let host = state
         .store
         .host(&host_id)
@@ -272,7 +335,7 @@ async fn tunnel_open(
         .ok_or_else(|| "Open an SSH or SFTP connection to this host before starting an encrypted port tunnel.".to_string())?;
     state
         .monitor
-        .open_tunnel(handle, host_id, host.name, local_port, remote_host, remote_port)
+        .open_forward(handle, host_id, host.name, &kind, local_port, remote_host, remote_port)
         .await
 }
 
@@ -448,6 +511,7 @@ pub fn run() {
                 sftp: Arc::new(SftpSessions::default()),
                 monitor: Arc::new(MonitorService::default()),
                 awake: Arc::new(awake::Awake::default()),
+                local: Arc::new(local::LocalSessions::default()),
             });
             Ok(())
         })
@@ -473,6 +537,10 @@ pub fn run() {
             ssh_write,
             ssh_ack,
             ssh_resize,
+            local_shells,
+            local_open,
+            serial_ports,
+            serial_open,
             ssh_close,
             host_key_decision,
             ssh_security_info,

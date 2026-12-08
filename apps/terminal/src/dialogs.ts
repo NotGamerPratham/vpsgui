@@ -21,6 +21,10 @@ import type {
   SessionSecurityInfo,
   Snippet,
   TunnelInfo,
+  ForwardKind,
+  LocalShell,
+  SerialPortInfo,
+  SerialSettings,
 } from './types';
 
 let closeCurrent: (() => void) | null = null;
@@ -901,6 +905,12 @@ export function securityAndTunnelsDialog(
     };
 
     const tunnelListEl = h('div', { class: 'tunnel-list' });
+    const kindSel = h(
+      'select',
+      { 'aria-label': 'Forward type' },
+      h('option', { value: 'local', text: 'Local (-L): a port here reaches a service on the server' }),
+      h('option', { value: 'dynamic', text: 'Dynamic (-D): a SOCKS5 proxy here, out through the server' }),
+    ) as HTMLSelectElement;
     const localPortIn = input({ value: '15432', placeholder: 'Local port (e.g. 15432)', inputmode: 'numeric' }) as HTMLInputElement;
     const remoteHostIn = input({ value: '127.0.0.1', placeholder: '127.0.0.1' }) as HTMLInputElement;
     const remotePortIn = input({ value: '5432', placeholder: 'Remote port (e.g. 5432)', inputmode: 'numeric' }) as HTMLInputElement;
@@ -923,7 +933,7 @@ export function securityAndTunnelsDialog(
             h(
               'div',
               { class: 'tunnel-meta' },
-              h('span', { class: 'mono', text: `127.0.0.1:${t.localPort} -> ${t.remoteHost}:${t.remotePort}` }),
+              h('span', { class: 'mono', text: t.kind === 'dynamic' ? `127.0.0.1:${t.localPort} (SOCKS5 proxy)` : `127.0.0.1:${t.localPort} -> ${t.remoteHost}:${t.remotePort}` }),
               h('span', { class: 'sub', text: `${t.activeConnections} active · ${formatBytes(t.totalBytes)} transferred` }),
             ),
             h(
@@ -950,16 +960,17 @@ export function securityAndTunnelsDialog(
         class: 'copybtn',
         onclick: async () => {
           errEl.hidden = true;
+          const kind = kindSel.value as ForwardKind;
           const lp = Number(localPortIn.value);
-          const rp = Number(remotePortIn.value);
-          if (!Number.isInteger(lp) || lp < 0 || lp > 65535 || !Number.isInteger(rp) || rp < 1 || rp > 65535) {
+          const rp = kind === 'dynamic' ? 0 : Number(remotePortIn.value);
+          if (!Number.isInteger(lp) || lp < 0 || lp > 65535 || (kind === 'local' && (!Number.isInteger(rp) || rp < 1 || rp > 65535))) {
             errEl.textContent = 'Enter valid port numbers (1-65535).';
             errEl.hidden = false;
             return;
           }
           try {
-            const opened = await api.tunnelOpen(host.id, lp, remoteHostIn.value.trim() || '127.0.0.1', rp);
-            toast(`Encrypted tunnel open on 127.0.0.1:${opened.localPort}`);
+            const opened = await api.tunnelOpen(host.id, lp, remoteHostIn.value.trim() || '127.0.0.1', rp, kind);
+            toast(kind === 'dynamic' ? `SOCKS5 proxy open on 127.0.0.1:${opened.localPort}` : `Encrypted tunnel open on 127.0.0.1:${opened.localPort}`);
             await refreshTunnels();
           } catch (e) {
             errEl.textContent = asConnectError(e).message;
@@ -970,6 +981,9 @@ export function securityAndTunnelsDialog(
       icon('tunnel', 14),
       'Start tunnel',
     );
+
+    const remoteFields = h('div', { class: 'tunnel-form' }, field('Remote target host', remoteHostIn), field('Remote port', remotePortIn));
+    kindSel.addEventListener('change', () => (remoteFields.hidden = kindSel.value === 'dynamic'));
 
     const secFacts = sec
       ? h(
@@ -993,14 +1007,14 @@ export function securityAndTunnelsDialog(
       `Connection Security · ${host.name}`,
       [
         secFacts,
-        h('h3', { class: 'subhead', text: 'Encrypted Local Port Forwarding (-L)' }),
+        h('h3', { class: 'subhead', text: 'Port forwarding' }),
         errEl,
+        field('Type', kindSel, 'Remote (-R) forwarding is not available yet.'),
         h(
           'div',
           { class: 'tunnel-form' },
           field('Local 127.0.0.1 port', localPortIn),
-          field('Remote target host', remoteHostIn),
-          field('Remote port', remotePortIn),
+          remoteFields,
         ),
         h('div', { class: 'inline-acts' }, addTunnelBtn),
         tunnelListEl,
@@ -1011,5 +1025,111 @@ export function securityAndTunnelsDialog(
 
     void refreshTunnels();
     const close = open(content, finish, true);
+  });
+}
+
+
+// ---- new local / WSL / serial tab --------------------------------------------------------------
+
+export type NewTerminal = { kind: 'local' | 'wsl'; shell: string; name: string } | { kind: 'serial'; serial: SerialSettings; name: string };
+
+const BAUDS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
+
+/** A row of mutually exclusive buttons (the serial "advanced" options), returning how to read it. */
+function segmented<T extends string | number>(label: string, options: [T, string][], initial: T): { el: HTMLElement; value: () => T } {
+  let value = initial;
+  const buttons = options.map(([v, text]) =>
+    h('button', {
+      type: 'button',
+      class: 'seg',
+      'aria-pressed': String(v === initial),
+      text,
+      onclick: () => {
+        value = v;
+        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === v)));
+      },
+    }),
+  );
+  return { el: h('div', { class: 'field' }, h('span', { class: 'label', text: label }), h('div', { class: 'segmented', role: 'group', 'aria-label': label }, ...buttons)), value: () => value };
+}
+
+/** Pick a shell on this computer, a WSL distribution, or a serial port. Resolves null when dismissed. */
+export function newTerminalDialog(api: Api): Promise<NewTerminal | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v: NewTerminal | null) => {
+      if (done) return;
+      done = true;
+      close();
+      resolve(v);
+    };
+    const list = h('div', { class: 'shell-list' }, h('p', { class: 'note', text: 'Looking for shells...' }));
+    const serialHost = h('div', { class: 'serial-form' });
+
+    void api.localShells().then((shells: LocalShell[]) => {
+      if (done) return;
+      if (shells.length === 0) {
+        list.replaceChildren(h('p', { class: 'note', text: 'No local shells here. This needs the desktop app.' }));
+        return;
+      }
+      list.replaceChildren(
+        ...shells.map((s) =>
+          h(
+            'button',
+            { type: 'button', class: 'shell-row', onclick: () => finish({ kind: s.kind, shell: s.id, name: s.name }) },
+            icon(s.kind === 'wsl' ? 'server' : 'local', 16),
+            h('span', { text: s.name }),
+          ),
+        ),
+      );
+    });
+
+    const portSel = h('select', { 'aria-label': 'Serial port' }) as HTMLSelectElement;
+    const baudSel = h('select', { 'aria-label': 'Baud rate' }, ...BAUDS.map((b) => h('option', { value: String(b), text: String(b) }))) as HTMLSelectElement;
+    baudSel.value = '9600';
+    const data = segmented<5 | 6 | 7 | 8>('Data bits', [[8, '8'], [7, '7'], [6, '6'], [5, '5']], 8);
+    const stop = segmented<1 | 2>('Stop bits', [[1, '1'], [2, '2']], 1);
+    const flow = segmented<SerialSettings['flow']>('Flow control', [['none', 'None'], ['hardware', 'RTS/CTS'], ['software', 'XON/XOFF']], 'none');
+    const parity = segmented<SerialSettings['parity']>('Parity', [['none', 'No'], ['odd', 'Odd'], ['even', 'Even']], 'none');
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const connect = h('button', { type: 'submit', class: 'primary', text: 'Connect', disabled: true }) as HTMLButtonElement;
+
+    const loadPorts = async () => {
+      let ports: SerialPortInfo[] = [];
+      try {
+        ports = await api.serialPorts();
+      } catch (e) {
+        err.textContent = asConnectError(e).message;
+        err.hidden = false;
+      }
+      portSel.replaceChildren(
+        ...(ports.length ? ports.map((p) => h('option', { value: p.name, text: p.description ? `${p.name} - ${p.description}` : p.name })) : [h('option', { value: '', text: 'No serial ports found' })]),
+      );
+      connect.disabled = ports.length === 0;
+    };
+    void loadPorts();
+
+    serialHost.append(
+      field('Serial port', portSel),
+      field('Baud rate', baudSel),
+      h('details', { class: 'advanced' }, h('summary', { text: 'Advanced' }), data.el, stop.el, flow.el, parity.el),
+      h('div', { class: 'inline-acts' }, h('button', { type: 'button', class: 'ghost', onclick: () => void loadPorts(), text: 'Refresh ports' })),
+      err,
+    );
+
+    const content = formCard(
+      'New terminal',
+      [h('h3', { class: 'subhead', text: 'On this computer' }), list, h('h3', { class: 'subhead', text: 'Serial' }), serialHost],
+      actions('Cancel', connect, () => finish(null)),
+      () => {
+        if (!portSel.value) return;
+        finish({
+          kind: 'serial',
+          name: portSel.value,
+          serial: { port: portSel.value, baud: Number(baudSel.value), dataBits: data.value(), stopBits: stop.value(), parity: parity.value(), flow: flow.value() },
+        });
+      },
+    );
+    const close = open(content, () => finish(null), true);
   });
 }

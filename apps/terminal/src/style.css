@@ -649,6 +649,8 @@ html[data-rm] *, html[data-rm] *::before, html[data-rm] *::after {
   border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
   box-shadow: 0 14px 40px rgb(0 0 0 / 0.5); animation: fade 0.12s ease-out both;
 }
+.ctx-menu.float { position: fixed; z-index: 60; }
+.ctx-menu button.danger { color: #ff8a85; }
 .ctx-menu button { padding: 7px 10px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; }
 .ctx-menu button:hover:not(:disabled), .ctx-menu button:focus-visible { background: var(--line); }
 .ctx-menu button:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
@@ -735,3 +737,22 @@ body.panel-collapsed #bar { padding-right: 54px; }
    or address shrink to an ellipsis instead of pushing the card off the screen. */
 #home-panel .list { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
 #home-panel .row, .list .row { min-width: 0; }
+
+/* ---- tabs: icon, + button ------------------------------------------------------------------ */
+.tab-main svg { flex: none; opacity: 0.75; }
+.tab[aria-selected="true"] .tab-main svg { opacity: 1; color: var(--accent); }
+.tab-new { display: grid; place-items: center; align-self: center; width: 28px; height: 28px; margin-left: 4px; border: 0; border-radius: 8px; background: none; color: var(--muted); }
+.tab-new:hover, .tab-new:focus-visible { background: var(--line); color: var(--fg); }
+
+/* ---- new terminal dialog -------------------------------------------------------------------- */
+.shell-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.shell-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); text-align: left; }
+.shell-row:hover, .shell-row:focus-visible { border-color: var(--accent); }
+.serial-form { display: flex; flex-direction: column; gap: 10px; }
+.serial-form details.advanced { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.serial-form details.advanced summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.segmented { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.segmented .seg { flex: 1; padding: 6px 10px; border: 0; border-right: 1px solid var(--line); background: none; color: var(--muted); }
+.segmented .seg:last-child { border-right: 0; }
+.segmented .seg[aria-pressed="true"] { background: var(--accent); color: #000; font-weight: 600; }
+.snippet-full { white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow: auto; padding: 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }

@@ -229,15 +229,43 @@ export const mockApi: Api = {
       sampledAtMs: Date.now(),
     };
   },
-  async tunnelOpen(hostId, localPort, remoteHost, remotePort) {
+  async localShells() {
+    return [
+      { id: 'powershell', name: 'Windows PowerShell', kind: 'local' },
+      { id: 'wsl:Ubuntu', name: 'Ubuntu (WSL)', kind: 'wsl' },
+    ];
+  },
+  async localOpen(shell, _cols, _rows, onBytes) {
+    const id = uid();
+    sessions.set(id, { push: onBytes, line: '' });
+    setTimeout(() => onBytes(enc.encode(`${shell} (dev preview)
+
+
+
+${PROMPT}`)), 60);
+    return id;
+  },
+  async serialPorts() {
+    return [{ name: 'COM3', description: 'USB Serial Device (dev preview)' }];
+  },
+  async serialOpen(args, onBytes) {
+    const id = uid();
+    sessions.set(id, { push: onBytes, line: '' });
+    setTimeout(() => onBytes(enc.encode(`${args.port} @ ${args.baud} (dev preview)
+
+`)), 60);
+    return id;
+  },
+  async tunnelOpen(hostId, localPort, remoteHost, remotePort, kind) {
     const h = hosts.find((x) => x.id === hostId);
     const info: TunnelInfo = {
       id: uid(),
       hostId,
       hostName: h?.name ?? 'VPS',
+      kind: kind ?? 'local',
       localPort: localPort || 15432,
-      remoteHost,
-      remotePort,
+      remoteHost: kind === 'dynamic' ? 'SOCKS5' : remoteHost,
+      remotePort: kind === 'dynamic' ? 0 : remotePort,
       activeConnections: 0,
       totalBytes: 0,
     };

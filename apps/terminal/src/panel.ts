@@ -5,6 +5,7 @@ import {
   confirmDialog,
   generateKeyDialog,
   hostDialog,
+  infoDialog,
   keyDetailDialog,
   snippetDialog,
 } from './dialogs';
@@ -38,6 +39,8 @@ interface Deps {
   onOpenSettings?: () => void;
   /** Called after hosts/keys/snippets mutated so sibling panel instances reload too. */
   onDataChanged?: () => void;
+  /** The new-terminal chooser: a local shell, WSL or a serial port. */
+  onNewTerminal?: () => void;
 }
 
 /** The panel: hosts, keychain, snippets, history, themes. Small lists, so each view is simply redrawn. */
@@ -73,6 +76,7 @@ export class Panel {
     );
     this.root.append(this.bar, this.body);
     this.body.addEventListener('click', (e) => void this.onClick(e));
+    this.body.addEventListener('contextmenu', (e) => this.onContextMenu(e));
   }
 
   async load(): Promise<void> {
@@ -206,6 +210,7 @@ export class Panel {
         icon(isSnip ? 'snippets' : 'plus', 15),
         isSnip ? 'New Snippet' : 'New Host',
       ),
+      isSnip ? null : h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'New terminal: local, WSL or serial', title: 'New terminal: local, WSL or serial', onclick: () => this.d.onNewTerminal?.() }, icon('local', 16)),
       h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Search', onclick: () => ((this.searching = true), this.render()) }, icon('search', 16)),
     );
   }
@@ -325,6 +330,88 @@ export class Panel {
         h('button', { type: 'button', class: 'iconbtn', 'data-act': 'delete-snippet', 'aria-label': `Delete ${s.name}` }, icon('trash', 14)),
       ),
     );
+  }
+
+  /** Right-click a snippet: the same choices as its buttons, plus the ones that need a menu. */
+  private onContextMenu(e: MouseEvent): void {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.row[data-id]');
+    const snippet = row && this.tab === 'snippets' ? this.snippets.find((x) => x.id === row.dataset.id) : undefined;
+    if (!snippet) return;
+    e.preventDefault();
+    this.hideMenu();
+    const sessions = this.d.sessions;
+    const item = (label: string, fn: () => void | Promise<void>, danger = false, disabled = false) => {
+      const b = h('button', { type: 'button', role: 'menuitem', text: label, disabled, class: danger ? 'danger' : '' });
+      b.addEventListener('click', () => {
+        this.hideMenu();
+        void Promise.resolve(fn()).catch((err) => toast(asConnectError(err).message));
+      });
+      return b;
+    };
+    const open = sessions.active?.state === 'open';
+    const menu = h(
+      'div',
+      { class: 'ctx-menu float', role: 'menu' },
+      item('Run', async () => {
+        if (!(await sessions.sendGuarded(snippetKeystrokes(snippet.command, true), true))) toast('Connect to a host first.');
+      }, false, !open),
+      item('Edit', async () => {
+        const v = await snippetDialog(snippet);
+        if (v) {
+          await this.d.api.saveSnippet(v);
+          await this.notifyChanged();
+        }
+      }),
+      item('Run in all tabs', async () => {
+        const n = sessions.list.filter((s) => s.state === 'open').length;
+        if (n === 0) return void toast('No open tabs.');
+        if (await confirmDialog(`Run "${snippet.name}" in ${n} tab${n === 1 ? '' : 's'}?`, snippet.command, 'Run in all')) {
+          toast(`Sent to ${sessions.sendAll(snippetKeystrokes(snippet.command, true))} tab(s).`);
+        }
+      }, false, !open),
+      item('Paste', async () => {
+        if (!(await sessions.sendGuarded(snippetKeystrokes(snippet.command, false), false))) toast('Connect to a host first.');
+      }, false, !open),
+      item('Copy', () => copyText(snippet.command).then(() => toast('Copied.'))),
+      item('View more', () => infoDialog(snippet.name, h('pre', { class: 'mono snippet-full', text: snippet.command }))),
+      h('hr'),
+      item('Remove', async () => {
+        if (await confirmDialog(`Delete ${snippet.name}?`, 'The snippet is removed.', 'Delete')) {
+          await this.d.api.deleteSnippet(snippet.id);
+          await this.notifyChanged();
+        }
+      }, true),
+    );
+    document.body.append(menu);
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    menu.style.left = `${Math.max(4, Math.min(e.clientX, innerWidth - mw - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(e.clientY, innerHeight - mh - 4))}px`;
+    this.menuEl = menu;
+    const outside = (ev: Event) => {
+      if (!menu.contains(ev.target as Node)) this.hideMenu();
+    };
+    const close = () => this.hideMenu();
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', close, true);
+    document.addEventListener('wheel', close, true);
+    window.addEventListener('blur', close);
+    this.menuOff = () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', close, true);
+      document.removeEventListener('wheel', close, true);
+      window.removeEventListener('blur', close);
+    };
+    menu.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+  }
+
+  private menuEl: HTMLElement | null = null;
+  private menuOff: (() => void) | null = null;
+  private hideMenu(): void {
+    this.menuOff?.();
+    this.menuOff = null;
+    this.menuEl?.remove();
+    this.menuEl = null;
   }
 
   private async notifyChanged(): Promise<void> {

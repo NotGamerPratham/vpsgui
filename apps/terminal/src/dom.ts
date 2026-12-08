@@ -87,6 +87,8 @@ const ICONS = {
   cpu: Cpu,
   keyboard: Keyboard,
   install: PackagePlus,
+  serial: Cable,
+  local: Terminal,
 } as const;
 
 export type IconName = keyof typeof ICONS;

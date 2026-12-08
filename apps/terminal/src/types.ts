@@ -1,7 +1,36 @@
 export type AuthKind = 'password' | 'key';
 
+/** What a tab is connected to. Only `ssh` is a saved host; the rest are made on the spot. */
+export type HostKind = 'ssh' | 'local' | 'wsl' | 'serial';
+
+export interface SerialSettings {
+  port: string;
+  baud: number;
+  dataBits: 5 | 6 | 7 | 8;
+  stopBits: 1 | 2;
+  parity: 'none' | 'odd' | 'even';
+  flow: 'none' | 'hardware' | 'software';
+}
+
+/** A shell on this computer, or a WSL distribution. */
+export interface LocalShell {
+  id: string;
+  name: string;
+  kind: 'local' | 'wsl';
+}
+
+export interface SerialPortInfo {
+  name: string;
+  description: string;
+}
+
 export interface Host {
   id: string;
+  /** Absent means a saved SSH host. Local shells, WSL and serial ports are tabs, not saved hosts. */
+  kind?: HostKind;
+  /** For `local` and `wsl`: which shell. */
+  shell?: string;
+  serial?: SerialSettings;
   name: string;
   host: string;
   port: number;
@@ -54,6 +83,8 @@ export interface Snippet {
 
 export type CursorStyle = 'block' | 'underline' | 'bar';
 export type BellMode = 'visual' | 'none';
+/** `paste`: right-click copies a selection, or pastes when nothing is selected. `menu`: opens the menu. */
+export type RightClick = 'paste' | 'menu';
 
 export interface Settings {
   theme: string;
@@ -71,6 +102,7 @@ export interface Settings {
   screenReaderMode: boolean;
   bellMode: BellMode;
   copyOnSelect: boolean;
+  rightClick: RightClick;
   commandGuard: boolean;
   idleTimeoutMins: number;
 }
@@ -91,6 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   screenReaderMode: false,
   bellMode: 'visual',
   copyOnSelect: false,
+  rightClick: 'paste',
   commandGuard: true,
   idleTimeoutMins: 0,
 };
@@ -160,8 +193,12 @@ export interface VpsLiveSnapshot {
   sampledAtMs: number;
 }
 
+export type ForwardKind = 'local' | 'dynamic';
+
 export interface TunnelInfo {
   id: string;
+  /** `local` (-L) or `dynamic` (-D, a SOCKS5 proxy). Older cores omit it. */
+  kind?: ForwardKind;
   hostId: string;
   hostName: string;
   localPort: number;

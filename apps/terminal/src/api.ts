@@ -3,13 +3,17 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   ConnectArgs,
   ConnectError,
+  ForwardKind,
   Host,
   HostKeyPrompt,
   KeyAlgorithm,
   KeyEntry,
   KnownHostEntry,
   LocalListing,
+  LocalShell,
   RemoteListing,
+  SerialPortInfo,
+  SerialSettings,
   SessionSecurityInfo,
   Settings,
   SftpConnectArgs,
@@ -53,7 +57,12 @@ export interface Api {
   hostKeyDecision(requestId: string, trust: boolean): Promise<void>;
   securityInfo(id: string): Promise<SessionSecurityInfo | null>;
   vpsLiveStatus(hostId: string): Promise<VpsLiveSnapshot>;
-  tunnelOpen(hostId: string, localPort: number, remoteHost: string, remotePort: number): Promise<TunnelInfo>;
+  tunnelOpen(hostId: string, localPort: number, remoteHost: string, remotePort: number, kind?: ForwardKind): Promise<TunnelInfo>;
+  /** Shells on this computer and WSL distributions (empty on a phone). */
+  localShells(): Promise<LocalShell[]>;
+  localOpen(shell: string, cols: number, rows: number, onBytes: (bytes: Uint8Array) => void): Promise<string>;
+  serialPorts(): Promise<SerialPortInfo[]>;
+  serialOpen(args: SerialSettings, onBytes: (bytes: Uint8Array) => void): Promise<string>;
   tunnelList(): Promise<TunnelInfo[]>;
   tunnelClose(id: string): Promise<void>;
 
@@ -80,6 +89,13 @@ export interface Api {
   onHostKeyPrompt(cb: (p: HostKeyPrompt) => void): Promise<UnlistenFn>;
   onClosed(cb: (e: { id: string; reason: string | null }) => void): Promise<UnlistenFn>;
   onSftpProgress(cb: (p: TransferProgress) => void): Promise<UnlistenFn>;
+}
+
+/** A channel the core streams raw output into. */
+function channelOf(onBytes: (bytes: Uint8Array) => void): Channel<ArrayBuffer | number[]> {
+  const channel = new Channel<ArrayBuffer | number[]>();
+  channel.onmessage = (m) => onBytes(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m));
+  return channel;
 }
 
 const real: Api = {
@@ -117,8 +133,12 @@ const real: Api = {
   hostKeyDecision: (requestId, trust) => invoke('host_key_decision', { requestId, trust }),
   securityInfo: (id) => invoke('ssh_security_info', { id }),
   vpsLiveStatus: (hostId) => invoke('vps_live_status', { hostId }),
-  tunnelOpen: (hostId, localPort, remoteHost, remotePort) =>
-    invoke('tunnel_open', { hostId, localPort, remoteHost, remotePort }),
+  tunnelOpen: (hostId, localPort, remoteHost, remotePort, kind) =>
+    invoke('tunnel_open', { hostId, localPort, remoteHost, remotePort, kind: kind ?? 'local' }),
+  localShells: () => invoke('local_shells'),
+  localOpen: (shell, cols, rows, onBytes) => invoke('local_open', { shell, cols, rows, onData: channelOf(onBytes) }),
+  serialPorts: () => invoke('serial_ports'),
+  serialOpen: (args, onBytes) => invoke('serial_open', { args, onData: channelOf(onBytes) }),
   tunnelList: () => invoke('tunnel_list'),
   tunnelClose: (id) => invoke('tunnel_close', { id }),
 

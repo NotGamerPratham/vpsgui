@@ -286,6 +286,14 @@ export class SettingsView {
     ) as HTMLSelectElement;
     bellSelect.value = s.bellMode;
 
+    const rightClickSelect = h(
+      'select',
+      { class: 'select', onchange: (e: Event) => void this.update({ rightClick: (e.target as HTMLSelectElement).value as Settings['rightClick'] }) },
+      h('option', { value: 'paste', text: 'Copy / paste' }),
+      h('option', { value: 'menu', text: 'Open the menu' }),
+    ) as HTMLSelectElement;
+    rightClickSelect.value = s.rightClick;
+
     const a11yCard = this.section(
       'Accessibility',
       'Screen reader support, contrast enforcement, motion reduction, and interface scaling.',
@@ -296,6 +304,7 @@ export class SettingsView {
         this.toggleRow('Reduce motion', 'Disable UI transitions, sweep animations, and cursor blinking.', s.reduceMotion, (v) => void this.update({ reduceMotion: v })),
         this.toggleRow('Screen reader mode', 'Expose terminal output buffer to NVDA, VoiceOver, and TalkBack.', s.screenReaderMode, (v) => void this.update({ screenReaderMode: v })),
         this.rowControl('Terminal bell alert', 'Visual indicator when a terminal program emits BEL (\\a).', bellSelect),
+        this.rowControl('Right-click', 'Paste: copies a selection, or pastes when nothing is selected. Shift+right-click always opens the menu.', rightClickSelect),
         this.toggleRow('Copy on select', 'Automatically copy highlighted terminal text to the clipboard.', s.copyOnSelect, (v) => void this.update({ copyOnSelect: v })),
       ],
     );

@@ -11,6 +11,7 @@ import {
   validateSchedule,
   VPSGUI_INSTALL_COMMAND,
   type KeyLike,
+  SHORTCUTS,
   type ScheduleState,
   applyCtrl,
   authorizedKeysCommand,
@@ -466,3 +467,31 @@ describe('host options', () => {
   });
 });
 
+
+describe('more shortcuts', () => {
+  const k = (key: string, over: Partial<KeyLike> = {}): KeyLike => ({ key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...over });
+  const ctrlShift = (key: string, code: string) => matchShortcut(k(key, { ctrlKey: true, shiftKey: true, code }), false);
+
+  it('maps the new letters and keeps plain Ctrl keys for the shell', () => {
+    expect(ctrlShift('L', 'KeyL')).toBe('local');
+    expect(ctrlShift('P', 'KeyP')).toBe('forward');
+    expect(ctrlShift('K', 'KeyK')).toBe('clear');
+    expect(ctrlShift('A', 'KeyA')).toBe('selectall');
+    expect(ctrlShift('E', 'KeyE')).toBe('panel');
+    for (const key of ['l', 'p', 'k', 'a', 'e', '-', '0', '=']) {
+      expect(matchShortcut(k(key, { ctrlKey: true, code: `Key${key.toUpperCase()}` }), false)).toBeNull();
+    }
+  });
+
+  it('zooms on the shifted + - 0 keys on any layout', () => {
+    expect(ctrlShift('+', 'Equal')).toBe('zoomin');
+    expect(ctrlShift('_', 'Minus')).toBe('zoomout');
+    expect(ctrlShift(')', 'Digit0')).toBe('zoomreset');
+    expect(ctrlShift('+', 'NumpadAdd')).toBe('zoomin');
+  });
+
+  it('lists every shortcut it can match', () => {
+    const actions = SHORTCUTS.map((s) => s.action);
+    for (const a of ['local', 'forward', 'clear', 'selectall', 'panel', 'zoomin', 'zoomout', 'zoomreset']) expect(actions).toContain(a);
+  });
+});

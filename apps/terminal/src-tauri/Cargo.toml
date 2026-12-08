@@ -1,6 +1,6 @@
 [package]
 name = "vpsgui-terminal"
-version = "0.4.0"
+version = "0.5.0"
 description = "A minimal SSH terminal for VPS hosts, for desktop and mobile"
 authors = ["NotGamerPratham"]
 license = "MIT"
@@ -27,6 +27,9 @@ uuid = { version = "1.20.0", features = ["v4"] }
 # In-app updates (download, verify the signature, install, relaunch). Desktop only: phones update
 # through their installer.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# A local shell (and WSL) in a pseudo-terminal, and serial ports. Desktop only: phones have neither.
+portable-pty = "0.9"
+serialport = { version = "4", default-features = false }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 

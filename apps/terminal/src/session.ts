@@ -9,6 +9,7 @@ import {
   credentialsDialog,
   dangerousCommandDialog,
   type Credentials,
+  type NewTerminal,
 } from './dialogs';
 import { copyText, h, icon, LITE, toast, TOUCH } from './dom';
 import { applyCtrl, detectDangerousCommand, explainConnectError, resolveFontStack, toBytes } from './logic';
@@ -432,6 +433,8 @@ export class Sessions {
   beforeClose: (s: Session) => Promise<boolean> = async () => true;
   /** True when the tab has scheduled commands, which must not be auto-locked away. */
   hasSchedules: (s: Session) => boolean = () => false;
+  /** The + on the tab strip. */
+  onNew: () => void = () => {};
   private traces = new Map<string, Session>();
   active: Session | null = null;
   ctrl = false;
@@ -640,6 +643,21 @@ export class Sessions {
     this.stage.append(s.el);
     s.el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      // Like a terminal on Windows: with a selection right-click copies it, without one it pastes.
+      // Shift+right-click (or the "menu" setting) opens the full menu instead.
+      if (this.settings.rightClick === 'paste' && !e.shiftKey && !TOUCH) {
+        const sel = s.term.getSelection();
+        if (sel) {
+          void copyText(sel).then(() => toast('Copied.'));
+          s.term.clearSelection();
+        } else if (s.state === 'open') {
+          navigator.clipboard
+            .readText()
+            .then((t) => t && s.term.paste(t))
+            .catch(() => toast('The clipboard could not be read here. Use Ctrl+Shift+V.'));
+        }
+        return;
+      }
       s.showMenu(e.clientX, e.clientY, { duplicate: () => this.duplicate(s) });
     });
     this.activate(s);
@@ -688,6 +706,7 @@ export class Sessions {
 
   /** Connect to a host: ask for what is needed, retry on a fixable failure, show a failure in the terminal. */
   async open(host: Host, opts: { duplicate?: boolean; replace?: Session } = {}): Promise<void> {
+    if (host.kind && host.kind !== 'ssh') return this.openLocal(host, opts.replace);
     if (opts.replace) {
       this.remove(opts.replace);
     } else if (!opts.duplicate) {
@@ -778,22 +797,82 @@ export class Sessions {
     this.render();
   }
 
+  /** A tab for a shell on this computer, a WSL distribution or a serial port. */
+  async openLocal(host: Host, replace?: Session): Promise<void> {
+    if (replace) this.remove(replace);
+    const s = this.create(host);
+    s.state = 'connecting';
+    this.render();
+    try {
+      s.fit.fit();
+      const feed = (b: Uint8Array) => s.feed(b);
+      const id = host.kind === 'serial' && host.serial
+        ? await this.api.serialOpen(host.serial, feed)
+        : await this.api.localOpen(host.shell ?? '', s.term.cols, s.term.rows, feed);
+      if (!this.list.includes(s)) {
+        void this.api.close(id);
+        return;
+      }
+      s.opened(id);
+      this.render();
+      s.term.focus();
+    } catch (e) {
+      const err = asConnectError(e);
+      s.state = 'closed';
+      s.showFailure(err.code, err.message, { retry: () => void this.openLocal(host, s), close: () => this.remove(s) });
+      this.render();
+    }
+  }
+
+  /** Open what the new-terminal dialog picked. */
+  openChoice(choice: NewTerminal): Promise<void> {
+    const id = choice.kind === 'serial' ? `serial:${choice.serial.port}` : `${choice.kind}:${choice.shell}`;
+    const host: Host = {
+      id,
+      kind: choice.kind,
+      name: choice.name,
+      host: choice.kind === 'serial' ? choice.serial.port : 'localhost',
+      port: 0,
+      username: '',
+      auth: 'password',
+      shell: choice.kind === 'serial' ? undefined : choice.shell,
+      serial: choice.kind === 'serial' ? choice.serial : undefined,
+    };
+    // Several shells of one kind are normal, so each gets its own tab.
+    return this.openLocal({ ...host, id: `${id}#${Date.now().toString(36)}` });
+  }
+
+  /** Type `text` into every open tab. Returns how many received it. */
+  sendAll(text: string): number {
+    let n = 0;
+    const bytes = toBytes(text);
+    for (const s of this.list) {
+      if (s.state === 'open' && s.id !== null) {
+        void this.api.write(s.id, bytes);
+        n++;
+      }
+    }
+    if (n) this.touchActivity();
+    return n;
+  }
+
   /** Redraw the tab strip (a schedule was added or finished). */
   refreshTabs(): void {
     this.render();
   }
 
   private render(): void {
-    this.tabs.hidden = this.list.length < 2;
+    this.tabs.hidden = this.list.length < 1;
     this.tabs.replaceChildren(
       ...this.list.map((s) =>
         h(
           'div',
           { class: 'tab', role: 'tab', 'aria-selected': String(s === this.active), 'data-state': s.state },
-          h('button', { type: 'button', class: 'tab-main', onclick: () => this.activate(s) }, h('i', { class: 'dot' }), h('span', { text: s.host.name }), this.hasSchedules(s) ? h('span', { class: 'tab-sched', title: 'Has scheduled commands' }, icon('history', 12)) : null),
+          h('button', { type: 'button', class: 'tab-main', onclick: () => this.activate(s) }, h('i', { class: 'dot' }), icon(s.host.kind === 'serial' ? 'serial' : s.host.kind === 'local' ? 'local' : s.host.kind === 'wsl' ? 'server' : 'terminal', 13), h('span', { text: s.host.name }), this.hasSchedules(s) ? h('span', { class: 'tab-sched', title: 'Has scheduled commands' }, icon('history', 12)) : null),
           h('button', { type: 'button', class: 'tab-x', 'aria-label': `Close ${s.host.name}`, onclick: () => void this.requestRemove(s) }, icon('close', 13)),
         ),
       ),
+      h('button', { type: 'button', class: 'tab-new', title: 'New terminal (Ctrl+Shift+L)', 'aria-label': 'New terminal', onclick: () => this.onNew() }, icon('plus', 15)),
     );
     document.body.classList.toggle('has-session', this.list.length > 0);
     document.body.classList.toggle('busy', this.active?.state === 'connecting');

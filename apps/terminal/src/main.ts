@@ -1,6 +1,6 @@
 import { asConnectError, loadApi } from './api';
 import { mountSponsor, mountUpdate } from './chrome';
-import { confirmDialog, hostKeyDialog, infoDialog } from './dialogs';
+import { confirmDialog, hostKeyDialog, infoDialog, newTerminalDialog, securityAndTunnelsDialog } from './dialogs';
 import { $, copyText, h, icon, LITE, toast } from './dom';
 import { mountKeybar } from './keybar';
 import { LiveHud } from './live';
@@ -77,8 +77,22 @@ async function main(): Promise<void> {
     );
   };
 
+  /** Pick a local shell, a WSL distribution or a serial port, and open it in a new tab. */
+  const newTerminal = async () => {
+    const choice = await newTerminalDialog(api);
+    if (!choice) return;
+    setView('term');
+    await sessions.openChoice(choice);
+  };
+  sessions.onNew = () => void newTerminal();
+  const securityDialogFor = async (s: Session) => {
+    const sec = s.id ? await api.securityInfo(s.id).catch(() => null) : null;
+    await securityAndTunnelsDialog(api, s.host, sec);
+  };
+
   /** Type the VPSGUI installer into a tab, after showing exactly what will run. */
   const installVpsgui = async (s: Session | null) => {
+    if (s?.host.kind) return toast('That installs on a server over SSH. Open an SSH host first.');
     if (!s || s.state !== 'open') {
       toast('Connect to a host first.');
       return;
@@ -95,6 +109,7 @@ async function main(): Promise<void> {
   $('#bar-hud').append(liveHud.el);
 
   const openSftpFor = (host?: Host) => {
+    if (host?.kind) return toast('SFTP needs an SSH host.');
     setView('sftp');
     if (host) void sftp.openHost(host);
   };
@@ -125,6 +140,7 @@ async function main(): Promise<void> {
     onOpenSftp: (host: Host) => openSftpFor(host),
     onOpenSettings: () => setView('settings'),
     onDataChanged: syncAll,
+    onNewTerminal: () => void newTerminal(),
   };
   const home = new Panel($('#home-panel'), deps);
   const side = new Panel($('#panel'), deps);
@@ -252,6 +268,30 @@ async function main(): Promise<void> {
         case 'settings':
           setView('settings');
           break;
+        case 'local':
+          void newTerminal();
+          break;
+        case 'forward':
+          if (s && s.state === 'open' && !s.host.kind) void securityDialogFor(s);
+          else toast('Connect to an SSH host first.');
+          break;
+        case 'clear':
+          if (s && view === 'term') s.term.clear();
+          break;
+        case 'selectall':
+          if (s && view === 'term') s.term.selectAll();
+          break;
+        case 'panel':
+          toggle.click();
+          break;
+        case 'zoomin':
+        case 'zoomout':
+        case 'zoomreset': {
+          const cur = settings.fontSize;
+          const next = action === 'zoomreset' ? DEFAULT_SETTINGS.fontSize : Math.min(32, Math.max(8, cur + (action === 'zoomin' ? 1 : -1)));
+          if (next !== cur) void applyAndSaveSettings({ ...settings, fontSize: next });
+          break;
+        }
         case 'help':
           shortcutsHelp();
           break;

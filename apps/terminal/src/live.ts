@@ -102,13 +102,19 @@ export class LiveHud {
   sync(): void {
     const active = this.sessions.active;
     const isOpen = Boolean(active && active.state === 'open' && active.id);
+    // SSH details (host key, tunnels, telemetry) mean nothing for a local shell or a serial port,
+    // but broadcasting keystrokes to every tab still does.
+    const local = Boolean(active?.host.kind && active.host.kind !== 'ssh');
     this.el.hidden = !isOpen;
+    this.secBtn.hidden = local;
+    this.statsBtn.hidden = local;
+    this.usersBtn.hidden = local;
 
     const multiTabs = this.sessions.list.filter((s) => s.state === 'open').length > 1;
     this.bcastBtn.hidden = !multiTabs;
     this.bcastBtn.dataset.active = String(this.sessions.broadcast && multiTabs);
 
-    if (!isOpen) {
+    if (!isOpen || local) {
       this.latest = null;
       this.statsLabel.textContent = 'Live VPS';
       this.usersLabel.textContent = '--';
@@ -133,6 +139,7 @@ export class LiveHud {
 
   private async pollOnce(): Promise<void> {
     if (this.polling || document.hidden) return;
+    if (this.sessions.active?.host.kind && this.sessions.active.host.kind !== 'ssh') return;
     const active = this.sessions.active;
     if (!active || active.state !== 'open' || !active.id) return;
 

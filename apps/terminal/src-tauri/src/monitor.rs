@@ -111,6 +111,8 @@ pub struct VpsLiveSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct TunnelInfo {
     pub id: String,
+    /// "local" (-L) or "dynamic" (-D, a SOCKS5 proxy).
+    pub kind: String,
     pub host_id: String,
     pub host_name: String,
     pub local_port: u16,
@@ -131,6 +133,7 @@ struct PrevSample {
 
 struct ActiveTunnel {
     id: String,
+    kind: String,
     host_id: String,
     host_name: String,
     local_port: u16,
@@ -536,121 +539,115 @@ impl MonitorService {
         }
     }
 
-    // ---- encrypted SSH local port forwarding (-L 127.0.0.1:local -> remote_host:remote_port) -----
+    // ---- encrypted SSH port forwarding: -L (local), -D (dynamic SOCKS5) and -R (remote) ---------
 
-    pub async fn open_tunnel(
+    fn register(&self, t: ActiveTunnel) {
+        self.tunnels.lock().unwrap().insert(t.id.clone(), t);
+    }
+
+    fn check_target(host: &str, port: u16) -> Result<String, String> {
+        let h = host.trim().to_string();
+        if h.is_empty() || h.contains(char::is_whitespace) || h.chars().any(char::is_control) {
+            return Err("Enter a valid target host (for example 127.0.0.1).".into());
+        }
+        if port == 0 {
+            return Err("The port must be between 1 and 65535.".into());
+        }
+        Ok(h)
+    }
+
+    /// `kind` is "local" (listen here, connect from the server) or "dynamic" (listen here as a SOCKS5
+    /// proxy that connects from the server). Remote (-R) needs `Handle::tcpip_forward`, which the
+    /// pinned SSH library only offers through `&mut`, while sessions share the handle.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open_forward(
         &self,
         handle: Arc<Handle<Client>>,
         host_id: String,
         host_name: String,
+        kind: &str,
         local_port: u16,
         remote_host: String,
         remote_port: u16,
     ) -> Result<TunnelInfo, String> {
-        let rhost = remote_host.trim().to_string();
-        if rhost.is_empty() || rhost.contains(char::is_whitespace) || rhost.chars().any(char::is_control) {
-            return Err("Enter a valid remote target host (for example 127.0.0.1).".into());
+        if kind != "local" && kind != "dynamic" {
+            return Err("Remote (-R) forwarding is not available yet.".into());
         }
-        if remote_port == 0 {
-            return Err("Remote port must be between 1 and 65535.".into());
-        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let active_connections = Arc::new(AtomicUsize::new(0));
+        let total_bytes = Arc::new(AtomicU64::new(0));
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
 
+        let rhost = if kind == "dynamic" { "SOCKS5".to_string() } else { Self::check_target(&remote_host, remote_port)? };
         // Security: bind strictly to 127.0.0.1 so local forwarded ports are never exposed on LAN.
         let listener = TcpListener::bind(("127.0.0.1", local_port))
             .await
             .map_err(|e| format!("Could not bind 127.0.0.1:{local_port} ({e})."))?;
-        let bound_port = listener
-            .local_addr()
-            .map_err(|e| e.to_string())?
-            .port();
-
-        let id = uuid::Uuid::new_v4().to_string();
-        let active_connections = Arc::new(AtomicUsize::new(0));
-        let total_bytes = Arc::new(AtomicU64::new(0));
-        let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+        let bound_port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
         let info = TunnelInfo {
             id: id.clone(),
+            kind: kind.to_string(),
             host_id: host_id.clone(),
             host_name: host_name.clone(),
             local_port: bound_port,
             remote_host: rhost.clone(),
-            remote_port,
+            remote_port: if kind == "dynamic" { 0 } else { remote_port },
             active_connections: 0,
             total_bytes: 0,
         };
+        self.register(ActiveTunnel {
+            id,
+            kind: kind.to_string(),
+            host_id,
+            host_name,
+            local_port: bound_port,
+            remote_host: rhost.clone(),
+            remote_port: info.remote_port,
+            active_connections: active_connections.clone(),
+            total_bytes: total_bytes.clone(),
+            stop_tx: Some(stop_tx),
+        });
 
-        self.tunnels.lock().unwrap().insert(
-            id.clone(),
-            ActiveTunnel {
-                id: id.clone(),
-                host_id,
-                host_name,
-                local_port: bound_port,
-                remote_host: rhost.clone(),
-                remote_port,
-                active_connections: active_connections.clone(),
-                total_bytes: total_bytes.clone(),
-                stop_tx: Some(stop_tx),
-            },
-        );
-
-        let ac_loop = active_connections.clone();
-        let tb_loop = total_bytes.clone();
+        let dynamic = kind == "dynamic";
+        let mut stop_rx = stop_rx;
         tauri::async_runtime::spawn(async move {
             loop {
                 tokio::select! {
                     _ = &mut stop_rx => break,
                     accepted = listener.accept() => {
-                        let Ok((stream, peer)) = accepted else { break };
+                        let Ok((mut stream, peer)) = accepted else { break };
                         let _ = stream.set_nodelay(true);
                         let handle_conn = handle.clone();
                         let rhost_conn = rhost.clone();
-                        let ac = ac_loop.clone();
-                        let tb = tb_loop.clone();
+                        let ac = active_connections.clone();
+                        let tb = total_bytes.clone();
                         tauri::async_runtime::spawn(async move {
-                            let Ok(mut channel) = handle_conn
-                                .channel_open_direct_tcpip(
-                                    rhost_conn,
-                                    remote_port as u32,
-                                    peer.ip().to_string(),
-                                    peer.port() as u32,
-                                )
+                            let (host, port) = if dynamic {
+                                match socks5_handshake(&mut stream).await {
+                                    Ok(t) => t,
+                                    Err(_) => return,
+                                }
+                            } else {
+                                (rhost_conn, remote_port)
+                            };
+                            let Ok(channel) = handle_conn
+                                .channel_open_direct_tcpip(host, port as u32, peer.ip().to_string(), peer.port() as u32)
                                 .await
                             else {
+                                if dynamic {
+                                    let _ = stream.write_all(&[5, 5, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+                                }
                                 return;
                             };
-
-                            ac.fetch_add(1, Ordering::Relaxed);
-                            let (mut rd, mut wr) = tokio::io::split(stream);
-                            let mut buf = vec![0u8; 16 * 1024];
-                            loop {
-                                tokio::select! {
-                                    read_res = rd.read(&mut buf) => match read_res {
-                                        Ok(0) | Err(_) => {
-                                            let _ = channel.eof().await;
-                                            break;
-                                        }
-                                        Ok(n) => {
-                                            tb.fetch_add(n as u64, Ordering::Relaxed);
-                                            if channel.data(&buf[..n]).await.is_err() {
-                                                break;
-                                            }
-                                        }
-                                    },
-                                    msg = channel.wait() => match msg {
-                                        Some(ChannelMsg::Data { data }) => {
-                                            tb.fetch_add(data.len() as u64, Ordering::Relaxed);
-                                            if wr.write_all(&data).await.is_err() {
-                                                break;
-                                            }
-                                        }
-                                        Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
-                                        _ => {}
-                                    }
+                            if dynamic {
+                                // Succeeded: tell the client, then relay.
+                                if stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.is_err() {
+                                    return;
                                 }
                             }
-                            let _ = channel.close().await;
+                            ac.fetch_add(1, Ordering::Relaxed);
+                            pump(channel, stream, &tb).await;
                             ac.fetch_sub(1, Ordering::Relaxed);
                         });
                     }
@@ -668,6 +665,7 @@ impl MonitorService {
             .values()
             .map(|t| TunnelInfo {
                 id: t.id.clone(),
+                kind: t.kind.clone(),
                 host_id: t.host_id.clone(),
                 host_name: t.host_name.clone(),
                 local_port: t.local_port,
@@ -690,6 +688,89 @@ impl MonitorService {
             Err("Tunnel is already closed.".into())
         }
     }
+}
+
+/// Relay bytes between a local socket and an SSH channel until either side ends.
+pub(crate) async fn pump(mut channel: russh::Channel<russh::client::Msg>, stream: tokio::net::TcpStream, total: &AtomicU64) {
+    let (mut rd, mut wr) = tokio::io::split(stream);
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        tokio::select! {
+            read_res = rd.read(&mut buf) => match read_res {
+                Ok(0) | Err(_) => {
+                    let _ = channel.eof().await;
+                    break;
+                }
+                Ok(n) => {
+                    total.fetch_add(n as u64, Ordering::Relaxed);
+                    if channel.data(&buf[..n]).await.is_err() {
+                        break;
+                    }
+                }
+            },
+            msg = channel.wait() => match msg {
+                Some(ChannelMsg::Data { data }) => {
+                    total.fetch_add(data.len() as u64, Ordering::Relaxed);
+                    if wr.write_all(&data).await.is_err() {
+                        break;
+                    }
+                }
+                Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+                _ => {}
+            }
+        }
+    }
+    let _ = channel.close().await;
+}
+
+/// The SOCKS5 greeting and CONNECT request (no authentication; the listener is loopback only).
+/// Returns the host and port the client wants. Only CONNECT is supported.
+async fn socks5_handshake(stream: &mut tokio::net::TcpStream) -> Result<(String, u16), ()> {
+    let mut head = [0u8; 2];
+    stream.read_exact(&mut head).await.map_err(|_| ())?;
+    if head[0] != 5 {
+        return Err(());
+    }
+    let mut methods = vec![0u8; head[1] as usize];
+    stream.read_exact(&mut methods).await.map_err(|_| ())?;
+    if !methods.contains(&0) {
+        let _ = stream.write_all(&[5, 0xff]).await;
+        return Err(());
+    }
+    stream.write_all(&[5, 0]).await.map_err(|_| ())?;
+
+    let mut req = [0u8; 4];
+    stream.read_exact(&mut req).await.map_err(|_| ())?;
+    if req[0] != 5 || req[1] != 1 {
+        let _ = stream.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+        return Err(());
+    }
+    let host = match req[3] {
+        1 => {
+            let mut a = [0u8; 4];
+            stream.read_exact(&mut a).await.map_err(|_| ())?;
+            std::net::Ipv4Addr::from(a).to_string()
+        }
+        4 => {
+            let mut a = [0u8; 16];
+            stream.read_exact(&mut a).await.map_err(|_| ())?;
+            std::net::Ipv6Addr::from(a).to_string()
+        }
+        3 => {
+            let mut len = [0u8; 1];
+            stream.read_exact(&mut len).await.map_err(|_| ())?;
+            let mut name = vec![0u8; len[0] as usize];
+            stream.read_exact(&mut name).await.map_err(|_| ())?;
+            String::from_utf8(name).map_err(|_| ())?
+        }
+        _ => {
+            let _ = stream.write_all(&[5, 8, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+            return Err(());
+        }
+    };
+    let mut port = [0u8; 2];
+    stream.read_exact(&mut port).await.map_err(|_| ())?;
+    Ok((host, u16::from_be_bytes(port)))
 }
 
 #[cfg(test)]
