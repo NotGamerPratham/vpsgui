@@ -191,7 +191,7 @@ struct Live {
     server_key_type: String,
     server_fingerprint: String,
     connected_at: u64,
-    handle: Arc<Handle<Client>>,
+    handle: Arc<Link>,
     tx: mpsc::UnboundedSender<Cmd>,
     flow: Arc<Flow>,
 }
@@ -200,6 +200,19 @@ struct Live {
 pub struct Sessions {
     live: Mutex<HashMap<String, Live>>,
     asking: Mutex<HashMap<String, oneshot::Sender<bool>>>,
+    /// Remote (-R) forwards, so a connection the server opens can be sent to the right local target.
+    remote_fwd: Mutex<HashMap<RemoteKey, RemoteTarget>>,
+}
+
+/// Which server-side listener a connection arrived on: the SSH host, its port, and the port it bound.
+pub(crate) type RemoteKey = (String, u16, u32);
+
+/// Where a remote (-R) forward hands each connection the server accepts.
+pub(crate) struct RemoteTarget {
+    pub host: String,
+    pub port: u16,
+    pub active: Arc<AtomicUsize>,
+    pub total: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Sessions {
@@ -211,9 +224,17 @@ impl Sessions {
 
     /// Return the authenticated SSH handle for an open terminal session to `host_id`,
     /// allowing SFTP, live telemetry, and encrypted tunnels to share the connection without re-authenticating.
-    pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Handle<Client>>> {
+    pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Link>> {
         let live = self.live.lock().unwrap();
         live.values().find(|s| s.host_id == host_id).map(|s| s.handle.clone())
+    }
+
+    pub(crate) fn add_remote(&self, key: RemoteKey, target: RemoteTarget) {
+        self.remote_fwd.lock().unwrap().insert(key, target);
+    }
+
+    pub(crate) fn remove_remote(&self, key: &RemoteKey) {
+        self.remote_fwd.lock().unwrap().remove(key);
     }
 
     pub fn security_info(&self, id: &str) -> Option<SessionSecurityInfo> {
@@ -316,6 +337,43 @@ impl client::Handler for Client {
         }
     }
 
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // Only a port we asked the server to open is answered; anything else is closed at once.
+        let target = self
+            .sessions
+            .remote_fwd
+            .lock()
+            .unwrap()
+            .get(&(self.host.clone(), self.port, connected_port))
+            .map(|t| (t.host.clone(), t.port, t.active.clone(), t.total.clone()));
+        let Some((host, port, active, total)) = target else {
+            let _ = channel.close().await;
+            return Ok(());
+        };
+        tokio::spawn(async move {
+            match tokio::time::timeout(TCP_TIMEOUT, TcpStream::connect((host.as_str(), port))).await {
+                Ok(Ok(stream)) => {
+                    let _ = stream.set_nodelay(true);
+                    active.fetch_add(1, Ordering::Relaxed);
+                    crate::monitor::pump(channel, stream, &total).await;
+                    active.fetch_sub(1, Ordering::Relaxed);
+                }
+                _ => {
+                    let _ = channel.close().await;
+                }
+            }
+        });
+        Ok(())
+    }
+
     async fn server_channel_open_agent_forward(&mut self, channel: russh::Channel<client::Msg>, _session: &mut client::Session) -> Result<(), Self::Error> {
         if !self.agent_fwd {
             // Only a server we asked can use the agent; anything else is refused outright.
@@ -336,6 +394,53 @@ impl client::Handler for Client {
             }
         });
         Ok(())
+    }
+}
+
+/// The authenticated connection that terminals, SFTP, telemetry and tunnels all share.
+///
+/// `Handle::tcpip_forward` (the request behind remote -R forwarding) wants `&mut`, which a shared
+/// `Arc<Handle>` cannot give. The handle sits behind a lock instead: everything else takes it
+/// shared, and only a forward request takes it exclusively, briefly.
+pub(crate) struct Link {
+    inner: tokio::sync::RwLock<Handle<Client>>,
+}
+
+impl Link {
+    pub(crate) fn new(handle: Handle<Client>) -> Self {
+        Self { inner: tokio::sync::RwLock::new(handle) }
+    }
+
+    pub(crate) async fn channel_open_session(&self) -> Result<russh::Channel<client::Msg>, russh::Error> {
+        self.inner.read().await.channel_open_session().await
+    }
+
+    pub(crate) async fn channel_open_direct_tcpip(
+        &self,
+        host: impl Into<String>,
+        port: u32,
+        originator: impl Into<String>,
+        originator_port: u32,
+    ) -> Result<russh::Channel<client::Msg>, russh::Error> {
+        self.inner.read().await.channel_open_direct_tcpip(host, port, originator, originator_port).await
+    }
+
+    /// A forward request in flight holds the lock; the connection is then plainly still open.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.inner.try_read().map(|h| h.is_closed()).unwrap_or(false)
+    }
+
+    pub(crate) async fn disconnect(&self, reason: Disconnect, description: &str, language: &str) -> Result<(), russh::Error> {
+        self.inner.read().await.disconnect(reason, description, language).await
+    }
+
+    /// Ask the server to listen on `address:port` (port 0: its choice) and return the port it bound.
+    pub(crate) async fn tcpip_forward(&self, address: &str, port: u32) -> Result<u32, russh::Error> {
+        self.inner.write().await.tcpip_forward(address, port).await
+    }
+
+    pub(crate) async fn cancel_tcpip_forward(&self, address: &str, port: u32) -> Result<(), russh::Error> {
+        self.inner.read().await.cancel_tcpip_forward(address, port).await
     }
 }
 
@@ -420,7 +525,7 @@ pub(crate) async fn connect_handle(
     sessions: Arc<Sessions>,
     host: &Host,
     creds: AuthCreds<'_>,
-) -> Result<Arc<Handle<Client>>, ConnectError> {
+) -> Result<Arc<Link>, ConnectError> {
     // Load the key before touching the network, so a missing passphrase is asked for at once.
     let sign_in = if host.auth == AuthKind::Key {
         let key = load_key(host, creds.key_pem, creds.passphrase.filter(|p| !p.is_empty()))?;
@@ -439,7 +544,7 @@ pub(crate) async fn connect_handle(
     let io = transport(&ctx, host, 0).await?;
     let handle = handshake_and_sign_in(&ctx, host, io, sign_in, host.agent_forwarding).await?;
     let _ = store.mark_connected(&host.id, now_secs());
-    Ok(Arc::new(handle))
+    Ok(Arc::new(Link::new(handle)))
 }
 
 /// An OpenSSH certificate for the host's key, when one is set.
@@ -980,6 +1085,33 @@ mod tests {
             Ok(true)
         }
 
+        // A remote (-R) forward: listen like sshd does, and open a channel back for each connection.
+        async fn tcpip_forward(&mut self, address: &str, port: &mut u32, session: &mut ServerSession) -> Result<bool, Self::Error> {
+            let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", *port as u16)).await else {
+                return Ok(false);
+            };
+            *port = listener.local_addr().unwrap().port() as u32;
+            self.seen.lock().unwrap().push(format!("listen {address}:{port}"));
+            let (handle, address, bound) = (session.handle(), address.to_string(), *port);
+            tokio::spawn(async move {
+                while let Ok((mut tcp, peer)) = listener.accept().await {
+                    let (handle, address) = (handle.clone(), address.clone());
+                    tokio::spawn(async move {
+                        if let Ok(ch) = handle.channel_open_forwarded_tcpip(address, bound, "127.0.0.1", peer.port() as u32).await {
+                            let mut stream = ch.into_stream();
+                            let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
+                        }
+                    });
+                }
+            });
+            Ok(true)
+        }
+
+        async fn cancel_tcpip_forward(&mut self, address: &str, port: u32, _s: &mut ServerSession) -> Result<bool, Self::Error> {
+            self.seen.lock().unwrap().push(format!("cancel {address}:{port}"));
+            Ok(true)
+        }
+
         async fn pty_request(
             &mut self,
             channel: ChannelId,
@@ -1448,6 +1580,55 @@ mod tests {
         let (sink, _o) = output();
         let e = open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&target, Some("pw-ok")), sink).await.unwrap_err();
         assert!(e.message.contains("needs a saved key"), "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn a_remote_forward_brings_the_servers_connections_to_a_local_target() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let r = rig(true, AuthKind::Password, None).await;
+        let (sink, out) = output();
+        open(r.ui.clone(), r.store.clone(), r.sessions.clone(), args(&r.host, Some("pw-ok")), sink).await.map_err(|e| e.message).unwrap();
+        until("greeting", || text(&out).contains("ready")).await;
+        let link = r.sessions.handle_for_host(&r.host.id).expect("connection");
+
+        // The local target the server's visitors should reach: it shouts back what it is sent.
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = target.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 64];
+                    while let Ok(n) = c.read(&mut buf).await {
+                        if n == 0 || c.write_all(&buf[..n].to_ascii_uppercase()).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let monitor = crate::monitor::MonitorService::default();
+        let info = monitor
+            .open_forward(link, r.sessions.clone(), r.host.host.clone(), r.host.port, r.host.id.clone(), "test".into(), "remote", target_port, "127.0.0.1".into(), 0)
+            .await
+            .expect("remote forward");
+        assert_eq!(info.kind, "remote");
+        assert_ne!(info.remote_port, 0, "the server's choice of port is reported");
+        assert!(r.seen.lock().unwrap().iter().any(|l| l.starts_with("listen 127.0.0.1:")));
+
+        // A visitor on the server side reaches the local target through the tunnel, and back.
+        let mut visitor = tokio::net::TcpStream::connect(("127.0.0.1", info.remote_port)).await.unwrap();
+        visitor.write_all(b"hello").await.unwrap();
+        let mut got = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(5), visitor.read_exact(&mut got)).await.expect("reply in time").unwrap();
+        assert_eq!(&got, b"HELLO");
+        until("counted", || monitor.list_tunnels().first().is_some_and(|t| t.total_bytes >= 10)).await;
+
+        // Stopping it cancels the listener on the server and forgets the tunnel.
+        monitor.close_tunnel(&info.id).unwrap();
+        until("cancelled", || r.seen.lock().unwrap().iter().any(|l| l.starts_with("cancel 127.0.0.1:"))).await;
+        assert!(monitor.list_tunnels().is_empty());
+        assert!(r.sessions.remote_fwd.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -265,7 +265,7 @@ ${PROMPT}`)), 60);
       kind: kind ?? 'local',
       localPort: localPort || 15432,
       remoteHost: kind === 'dynamic' ? 'SOCKS5' : remoteHost,
-      remotePort: kind === 'dynamic' ? 0 : remotePort,
+      remotePort: kind === 'dynamic' ? 0 : remotePort || 8080,
       activeConnections: 0,
       totalBytes: 0,
     };

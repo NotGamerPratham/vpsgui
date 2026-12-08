@@ -23,6 +23,12 @@ Components carry their own version numbers today:
 
 ### Added
 
+- **VPSGUI Terminal: remote port forwarding (`-R`)** beside local and dynamic. The server listens on its
+  loopback on a port you choose (0 lets it pick) and each connection it accepts is brought to a host and
+  port on this computer. Stopping the forward cancels the listener on the server. The shared SSH connection
+  now sits behind a read/write lock, because the pinned SSH library only sends the forward request through
+  a mutable handle.
+
 - **VPSGUI Terminal 0.5.0**: local terminals as tabs (a shell on this computer, a WSL distribution on Windows,
   or a serial port with baud rate, data and stop bits, parity and flow control; desktop only), dynamic
   port forwarding (`-D`, a SOCKS5 proxy) beside local (`-L`), right-click to copy a selection or paste,

@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::UNIX_EPOCH;
 
-use russh::client::{self, Handle};
+use russh::client::{self};
 use russh::{Channel, ChannelMsg, Disconnect};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::ssh::{connect_handle, AuthCreds, Client, ConnectError, Sessions, Ui};
+use crate::ssh::{connect_handle, AuthCreds, ConnectError, Link, Sessions, Ui};
 use crate::store::Store;
 
 // ---- SFTP v3 protocol constants (draft-ietf-secsh-filexfer-02) -------------------------------
@@ -284,14 +284,14 @@ fn status_err(code: u32, msg: String) -> String {
 // ---- SFTP session client ---------------------------------------------------------------------
 
 struct SftpClient {
-    handle: Arc<Handle<Client>>,
+    handle: Arc<Link>,
     channel: Channel<client::Msg>,
     rx_buf: VecDeque<u8>,
     next_id: u32,
 }
 
 impl SftpClient {
-    async fn start(handle: Arc<Handle<Client>>) -> Result<Self, String> {
+    async fn start(handle: Arc<Link>) -> Result<Self, String> {
         let mut channel = handle
             .channel_open_session()
             .await
@@ -918,11 +918,11 @@ impl SftpClient {
 #[derive(Default)]
 pub struct SftpSessions {
     live: StdMutex<HashMap<String, Arc<AsyncMutex<SftpClient>>>>,
-    handles: StdMutex<HashMap<String, (String, Arc<Handle<Client>>)>>,
+    handles: StdMutex<HashMap<String, (String, Arc<Link>)>>,
 }
 
 impl SftpSessions {
-    pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Handle<Client>>> {
+    pub(crate) fn handle_for_host(&self, host_id: &str) -> Option<Arc<Link>> {
         let guard = self.handles.lock().unwrap();
         guard
             .values()

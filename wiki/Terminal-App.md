@@ -80,9 +80,10 @@ Not supported: FIDO2 security keys, passkeys ("SSH ID") and Mosh.
   types it into the shell. It downloads the installer from vpsgui.dev to a file and runs it as root
   (directly, or with `sudo`). The installer itself asks before it changes anything.
 - **Port forwarding** (the shield button, or Ctrl+Shift+P): a local forward (`-L`, a port here reaches a service
-  on the server) or a dynamic forward (`-D`, a SOCKS5 proxy here that goes out through the server). Both
-  bind to `127.0.0.1` only. Remote forwards (`-R`) are not available: the SSH library this app is pinned to
-  only offers them through a mutable handle, which sessions share.
+  on the server), a dynamic forward (`-D`, a SOCKS5 proxy here that goes out through the server) or a remote
+  forward (`-R`, a port on the server reaches a service here; next release). Local and dynamic forwards bind to `127.0.0.1`
+  here; a remote forward listens on `127.0.0.1` of the server only, on the port you give (0 lets the server pick),
+  and the server needs `AllowTcpForwarding` on. Stopping a remote forward cancels the listener on the server.
 - **Local terminals** (the **+** on the tab strip, the terminal button in the hosts list, or Ctrl+Shift+L, desktop
   only): a shell on this computer (PowerShell, Command Prompt, Git Bash, or your login shell), a **WSL**
   distribution on Windows (listed from `wsl.exe -l`), or a **serial port** with baud rate and, under

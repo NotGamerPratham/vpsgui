@@ -10,14 +10,13 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use russh::client::Handle;
 use russh::ChannelMsg;
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-use crate::ssh::Client;
+use crate::ssh::{Link, RemoteTarget, Sessions};
 
 const EXEC_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -111,7 +110,7 @@ pub struct VpsLiveSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct TunnelInfo {
     pub id: String,
-    /// "local" (-L) or "dynamic" (-D, a SOCKS5 proxy).
+    /// "local" (-L), "dynamic" (-D, a SOCKS5 proxy) or "remote" (-R).
     pub kind: String,
     pub host_id: String,
     pub host_name: String,
@@ -142,6 +141,14 @@ struct ActiveTunnel {
     active_connections: Arc<AtomicUsize>,
     total_bytes: Arc<AtomicU64>,
     stop_tx: Option<oneshot::Sender<()>>,
+    /// A remote (-R) forward is a listener on the server: closing it also cancels that request.
+    remote: Option<RemoteClose>,
+}
+
+struct RemoteClose {
+    link: Arc<Link>,
+    sessions: Arc<Sessions>,
+    key: crate::ssh::RemoteKey,
 }
 
 #[derive(Default)]
@@ -157,7 +164,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-async fn exec_capture(handle: &Handle<Client>, command: &str) -> Result<String, String> {
+async fn exec_capture(handle: &Link, command: &str) -> Result<String, String> {
     let fut = async {
         let mut channel = handle
             .channel_open_session()
@@ -399,7 +406,7 @@ fn split_sections(raw: &str) -> HashMap<String, String> {
 impl MonitorService {
     pub async fn poll_host(
         &self,
-        handle: Arc<Handle<Client>>,
+        handle: Arc<Link>,
         host_id: &str,
     ) -> Result<VpsLiveSnapshot, String> {
         let prev = {
@@ -556,13 +563,17 @@ impl MonitorService {
         Ok(h)
     }
 
-    /// `kind` is "local" (listen here, connect from the server) or "dynamic" (listen here as a SOCKS5
-    /// proxy that connects from the server). Remote (-R) needs `Handle::tcpip_forward`, which the
-    /// pinned SSH library only offers through `&mut`, while sessions share the handle.
+    /// `kind` is "local" (listen here, connect from the server), "dynamic" (listen here as a SOCKS5
+    /// proxy that connects from the server) or "remote" (the server listens, and each connection it
+    /// accepts is brought here). For "remote", `remote_port` is the port the server opens (0: its
+    /// choice) and `remote_host`/`local_port` are the local target.
     #[allow(clippy::too_many_arguments)]
     pub async fn open_forward(
         &self,
-        handle: Arc<Handle<Client>>,
+        handle: Arc<Link>,
+        sessions: Arc<Sessions>,
+        ssh_host: String,
+        ssh_port: u16,
         host_id: String,
         host_name: String,
         kind: &str,
@@ -570,8 +581,13 @@ impl MonitorService {
         remote_host: String,
         remote_port: u16,
     ) -> Result<TunnelInfo, String> {
+        if kind == "remote" {
+            return self
+                .open_remote(handle, sessions, (ssh_host, ssh_port), host_id, host_name, local_port, remote_host, remote_port)
+                .await;
+        }
         if kind != "local" && kind != "dynamic" {
-            return Err("Remote (-R) forwarding is not available yet.".into());
+            return Err("Unknown forward type.".into());
         }
         let id = uuid::Uuid::new_v4().to_string();
         let active_connections = Arc::new(AtomicUsize::new(0));
@@ -607,6 +623,7 @@ impl MonitorService {
             active_connections: active_connections.clone(),
             total_bytes: total_bytes.clone(),
             stop_tx: Some(stop_tx),
+            remote: None,
         });
 
         let dynamic = kind == "dynamic";
@@ -658,6 +675,76 @@ impl MonitorService {
         Ok(info)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn open_remote(
+        &self,
+        link: Arc<Link>,
+        sessions: Arc<Sessions>,
+        (ssh_host, ssh_port): (String, u16),
+        host_id: String,
+        host_name: String,
+        target_port: u16,
+        target_host: String,
+        server_port: u16,
+    ) -> Result<TunnelInfo, String> {
+        let target_host = Self::check_target(&target_host, target_port)?;
+        let active_connections = Arc::new(AtomicUsize::new(0));
+        let total_bytes = Arc::new(AtomicU64::new(0));
+
+        // The server may send a connection the moment it has agreed, so the target is registered first.
+        // With a port of 0 the answer is not known yet: the target waits under the SSH host's key and
+        // is moved to the real port once the server names it.
+        let pending: crate::ssh::RemoteKey = (ssh_host.clone(), ssh_port, server_port as u32);
+        let target = || RemoteTarget { host: target_host.clone(), port: target_port, active: active_connections.clone(), total: total_bytes.clone() };
+        if server_port != 0 {
+            sessions.add_remote(pending.clone(), target());
+        }
+        let bound = match link.tcpip_forward("127.0.0.1", server_port as u32).await {
+            Ok(p) => p,
+            Err(e) => {
+                sessions.remove_remote(&pending);
+                return Err(match e {
+                    russh::Error::RequestDenied => format!(
+                        "The server refused to listen on port {server_port}. It may be in use, or AllowTcpForwarding is off in its sshd_config."
+                    ),
+                    other => format!("Could not open the remote forward ({other})."),
+                });
+            }
+        };
+        let bound = if bound == 0 { server_port as u32 } else { bound };
+        let key: crate::ssh::RemoteKey = (ssh_host, ssh_port, bound);
+        if key != pending {
+            sessions.add_remote(key.clone(), target());
+        }
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let bound_port = bound.min(u16::MAX as u32) as u16;
+        self.register(ActiveTunnel {
+            id: id.clone(),
+            kind: "remote".into(),
+            host_id: host_id.clone(),
+            host_name: host_name.clone(),
+            local_port: target_port,
+            remote_host: target_host.clone(),
+            remote_port: bound_port,
+            active_connections: active_connections.clone(),
+            total_bytes: total_bytes.clone(),
+            stop_tx: None,
+            remote: Some(RemoteClose { link, sessions, key }),
+        });
+        Ok(TunnelInfo {
+            id,
+            kind: "remote".into(),
+            host_id,
+            host_name,
+            local_port: target_port,
+            remote_host: target_host,
+            remote_port: bound_port,
+            active_connections: 0,
+            total_bytes: 0,
+        })
+    }
+
     pub fn list_tunnels(&self) -> Vec<TunnelInfo> {
         self.tunnels
             .lock()
@@ -682,6 +769,13 @@ impl MonitorService {
         if let Some(mut t) = guard.remove(id) {
             if let Some(tx) = t.stop_tx.take() {
                 let _ = tx.send(());
+            }
+            if let Some(r) = t.remote.take() {
+                // Stop sending new connections here at once; the server is told in the background.
+                r.sessions.remove_remote(&r.key);
+                tauri::async_runtime::spawn(async move {
+                    let _ = r.link.cancel_tcpip_forward("127.0.0.1", r.key.2).await;
+                });
             }
             Ok(())
         } else {

@@ -321,7 +321,7 @@ async fn tunnel_open(
     kind: Option<String>,
 ) -> Result<TunnelInfo, String> {
     let kind = kind.unwrap_or_else(|| "local".into());
-    if !matches!(kind.as_str(), "local" | "dynamic") {
+    if !matches!(kind.as_str(), "local" | "dynamic" | "remote") {
         return Err("Unknown forward type.".into());
     }
     let host = state
@@ -335,7 +335,7 @@ async fn tunnel_open(
         .ok_or_else(|| "Open an SSH or SFTP connection to this host before starting an encrypted port tunnel.".to_string())?;
     state
         .monitor
-        .open_forward(handle, host_id, host.name, &kind, local_port, remote_host, remote_port)
+        .open_forward(handle, state.sessions.clone(), host.host, host.port, host_id, host.name, &kind, local_port, remote_host, remote_port)
         .await
 }
 

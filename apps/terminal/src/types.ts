@@ -193,11 +193,12 @@ export interface VpsLiveSnapshot {
   sampledAtMs: number;
 }
 
-export type ForwardKind = 'local' | 'dynamic';
+export type ForwardKind = 'local' | 'dynamic' | 'remote';
 
 export interface TunnelInfo {
   id: string;
-  /** `local` (-L) or `dynamic` (-D, a SOCKS5 proxy). Older cores omit it. */
+  /** `local` (-L), `dynamic` (-D, a SOCKS5 proxy) or `remote` (-R). Older cores omit it.
+   *  For `remote`: the server listens on `remotePort`; each connection goes to `remoteHost:localPort` here. */
   kind?: ForwardKind;
   hostId: string;
   hostName: string;

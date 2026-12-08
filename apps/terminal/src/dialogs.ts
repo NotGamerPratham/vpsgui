@@ -910,6 +910,7 @@ export function securityAndTunnelsDialog(
       { 'aria-label': 'Forward type' },
       h('option', { value: 'local', text: 'Local (-L): a port here reaches a service on the server' }),
       h('option', { value: 'dynamic', text: 'Dynamic (-D): a SOCKS5 proxy here, out through the server' }),
+      h('option', { value: 'remote', text: 'Remote (-R): a port on the server reaches a service here' }),
     ) as HTMLSelectElement;
     const localPortIn = input({ value: '15432', placeholder: 'Local port (e.g. 15432)', inputmode: 'numeric' }) as HTMLInputElement;
     const remoteHostIn = input({ value: '127.0.0.1', placeholder: '127.0.0.1' }) as HTMLInputElement;
@@ -933,7 +934,7 @@ export function securityAndTunnelsDialog(
             h(
               'div',
               { class: 'tunnel-meta' },
-              h('span', { class: 'mono', text: t.kind === 'dynamic' ? `127.0.0.1:${t.localPort} (SOCKS5 proxy)` : `127.0.0.1:${t.localPort} -> ${t.remoteHost}:${t.remotePort}` }),
+              h('span', { class: 'mono', text: t.kind === 'dynamic' ? `127.0.0.1:${t.localPort} (SOCKS5 proxy)` : t.kind === 'remote' ? `server 127.0.0.1:${t.remotePort} -> ${t.remoteHost}:${t.localPort}` : `127.0.0.1:${t.localPort} -> ${t.remoteHost}:${t.remotePort}` }),
               h('span', { class: 'sub', text: `${t.activeConnections} active · ${formatBytes(t.totalBytes)} transferred` }),
             ),
             h(
@@ -963,14 +964,23 @@ export function securityAndTunnelsDialog(
           const kind = kindSel.value as ForwardKind;
           const lp = Number(localPortIn.value);
           const rp = kind === 'dynamic' ? 0 : Number(remotePortIn.value);
-          if (!Number.isInteger(lp) || lp < 0 || lp > 65535 || (kind === 'local' && (!Number.isInteger(rp) || rp < 1 || rp > 65535))) {
+          // -R: the server's port may be 0 (its choice) but the local target needs a real one.
+          const badLocal = !Number.isInteger(lp) || lp < (kind === 'remote' ? 1 : 0) || lp > 65535;
+          const badRemote = kind !== 'dynamic' && (!Number.isInteger(rp) || rp < (kind === 'remote' ? 0 : 1) || rp > 65535);
+          if (badLocal || badRemote) {
             errEl.textContent = 'Enter valid port numbers (1-65535).';
             errEl.hidden = false;
             return;
           }
           try {
             const opened = await api.tunnelOpen(host.id, lp, remoteHostIn.value.trim() || '127.0.0.1', rp, kind);
-            toast(kind === 'dynamic' ? `SOCKS5 proxy open on 127.0.0.1:${opened.localPort}` : `Encrypted tunnel open on 127.0.0.1:${opened.localPort}`);
+            toast(
+              kind === 'dynamic'
+                ? `SOCKS5 proxy open on 127.0.0.1:${opened.localPort}`
+                : kind === 'remote'
+                  ? `The server is listening on 127.0.0.1:${opened.remotePort}`
+                  : `Encrypted tunnel open on 127.0.0.1:${opened.localPort}`,
+            );
             await refreshTunnels();
           } catch (e) {
             errEl.textContent = asConnectError(e).message;
@@ -982,8 +992,29 @@ export function securityAndTunnelsDialog(
       'Start tunnel',
     );
 
-    const remoteFields = h('div', { class: 'tunnel-form' }, field('Remote target host', remoteHostIn), field('Remote port', remotePortIn));
-    kindSel.addEventListener('change', () => (remoteFields.hidden = kindSel.value === 'dynamic'));
+    // The same three inputs mean different things per type, so the form is laid out again on a change.
+    const formEl = h('div', { class: 'tunnel-form' });
+    const layoutForm = () => {
+      const kind = kindSel.value as ForwardKind;
+      formEl.replaceChildren(
+        ...(kind === 'remote'
+          ? [field('Port on the server (0: it picks)', remotePortIn), field('Local target host', remoteHostIn), field('Local target port', localPortIn)]
+          : kind === 'dynamic'
+            ? [field('Local 127.0.0.1 port', localPortIn)]
+            : [field('Local 127.0.0.1 port', localPortIn), field('Remote target host', remoteHostIn), field('Remote port', remotePortIn)]),
+      );
+    };
+    kindSel.addEventListener('change', () => {
+      if (kindSel.value === 'remote') {
+        localPortIn.value = '3000';
+        remotePortIn.value = '8080';
+      } else {
+        localPortIn.value = '15432';
+        remotePortIn.value = '5432';
+      }
+      layoutForm();
+    });
+    layoutForm();
 
     const secFacts = sec
       ? h(
@@ -1009,13 +1040,8 @@ export function securityAndTunnelsDialog(
         secFacts,
         h('h3', { class: 'subhead', text: 'Port forwarding' }),
         errEl,
-        field('Type', kindSel, 'Remote (-R) forwarding is not available yet.'),
-        h(
-          'div',
-          { class: 'tunnel-form' },
-          field('Local 127.0.0.1 port', localPortIn),
-          remoteFields,
-        ),
+        field('Type', kindSel, 'Remote (-R) listens on 127.0.0.1 of the server only, and needs AllowTcpForwarding there.'),
+        formEl,
         h('div', { class: 'inline-acts' }, addTunnelBtn),
         tunnelListEl,
       ],
