@@ -304,6 +304,19 @@ saved profile, so nothing touches the disk. `VPSGUI_API_URL` accepts the same fo
 | `vpsgui ls [path]` | List a directory on the host. |
 | `vpsgui exec <command>` | Run a shell command on the host. Exits non-zero when the command does. |
 | `vpsgui create <username> [password]` | Create a dashboard account. `--role` sets what it may do. |
+| `vpsgui device add <name> --host user@host[:port]` | Save an SSH device. Asks for the password once and keeps it, so it never asks again. `--key <path>` uses a key instead. |
+| `vpsgui device ls`, `show`, `edit`, `rename`, `rm` | Manage saved devices (stored in `~/.vpsgui/devices`). |
+| `vpsgui ssh <device> [command]` | Open a shell or run one command. No password prompt for a saved device. |
+| `vpsgui scp <device>:<path> <local>` | Copy files either way (`--recursive` for folders). `vpsgui sftp <device>` for the interactive client. |
+| `vpsgui forward <device> --local 8080:localhost:80` | Port forward; `--remote` and `--socks` too. |
+| `vpsgui snippet add\|ls\|run\|rm` | Saved commands. Run one on a device, or set one as a device's `--startup`. |
+| `vpsgui key gen\|ls\|pub\|copy\|rm` | Create SSH keys and install one on a device. |
+| `vpsgui known-hosts [rm <host>]` | Fingerprints trusted so far. |
+
+Devices carry the VPSGUI Terminal app's host features (jump hosts, proxy, agent forwarding, startup snippet,
+environment variables, user certificates, UTF-8) without its theme. A saved password sits in a plain `0600`
+file, so prefer `--key`, or pass `--no-save-password` to be asked each time. The Python CLI does not have the
+device commands yet; use the npm one.
 
 Every command takes `--profile <name>`. Output is plain text when piped, colour only on a terminal, and
 `NO_COLOR` is respected.

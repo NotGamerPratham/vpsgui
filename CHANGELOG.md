@@ -15,7 +15,7 @@ Components carry their own version numbers today:
 | Component | Version | Where it is defined |
 |---|---|---|
 | Agent | 1.9.0 | `AGENT_VERSION` in `agent/server.js` |
-| Node SDK and CLI (`vpsgui`) | 1.3.0 | `sdk/node/package.json` |
+| Node SDK and CLI (`vpsgui`) | 1.4.0 | `sdk/node/package.json` |
 | Console | 1.0.0 | `package.json` |
 | Website | 1.0.0 | `website/package.json` |
 
@@ -23,6 +23,12 @@ Components carry their own version numbers today:
 
 ### Added
 
+- **CLI 1.4.0: saved SSH devices** (`vpsgui device`, `ssh`, `scp`, `sftp`, `forward`, `snippet`, `key`,
+  `known-hosts`). A password is asked once and stored with the device in `~/.vpsgui/devices` (`0600`), then
+  supplied to OpenSSH through `SSH_ASKPASS`, so it is never asked again. Carries the Terminal app's host
+  features without its theme: jump chains, proxy, user certificates, agent forwarding, startup snippet,
+  environment variables, UTF-8, snippets, key generation and install, trusted host fingerprints. Node CLI only
+  for now; the Python CLI keeps 1.3.0.
 - **Promo video project** (`video/`, Remotion): a 54-second film synced to the music at 125 BPM, using screenshots
   of the real console, cuts on the bar line, and sound effects synthesised in code. See [[Development]].
 

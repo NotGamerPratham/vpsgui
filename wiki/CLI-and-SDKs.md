@@ -55,6 +55,35 @@ says so). The first account on a host is its `owner`, later ones default to `adm
 picks the role (`owner`, `admin`, `devops`, `developer` or `viewer`), which the agent enforces: `viewer`
 and `developer` cannot change files, run commands or read secrets. See the table in [[Authentication]].
 
+## Devices: SSH from the CLI
+
+`vpsgui device` keeps saved SSH hosts in `~/.vpsgui/devices/` (one `0600` JSON file each, in a `0700`
+folder), with the features of the VPSGUI Terminal app except its theme.
+
+```bash
+vpsgui device add web --host deploy@web.example.com:22   # asks for the password once, saves it
+vpsgui ssh web                                           # no prompt, ever
+vpsgui ssh web 'systemctl status nginx'
+vpsgui scp web:/var/log/syslog .                         # and the other way round
+vpsgui sftp web
+vpsgui forward web --local 8080:localhost:80
+```
+
+- **Never asks again.** The password is stored with the device and given to OpenSSH through `SSH_ASKPASS`,
+  never as an argument and never in shell history. A wrong saved password fails at once instead of
+  prompting. It is plain text protected by file permissions (on Windows, an ACL for your user), so anyone who
+  can read your home folder can read it. Prefer keys: `vpsgui key gen mykey`, then
+  `vpsgui key copy mykey web`, then `vpsgui device edit web --key ~/.vpsgui/keys/mykey`. Or add
+  `--no-save-password` to be asked every time.
+- **Host features:** `--jump <device>` (chains of up to three, no loops), `--proxy socks5://h:1080` or
+  `http://h:3128` (needs `nc`), `--cert`, `--agent-forwarding`, `--startup <snippet>`, `--env A=1,B=2`,
+  `--utf8`, `--passphrase` for an encrypted key. A proxy and a jump host cannot be combined.
+- **Snippets:** `vpsgui snippet add up "uptime"`, then `vpsgui snippet run up web`.
+- **Host keys:** the first connection records the fingerprint in `~/.vpsgui/known_hosts`
+  (`vpsgui known-hosts`); a changed key is refused until you run `vpsgui known-hosts rm <host>`.
+- It needs the OpenSSH client (`ssh`, `scp`, `sftp`, `ssh-keygen`) on your `PATH`. Windows 10 and later have it
+  as an optional feature. The Python CLI does not include these commands yet.
+
 ## Node.js / TypeScript SDK
 
 ```typescript
