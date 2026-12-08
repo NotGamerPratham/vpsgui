@@ -23,7 +23,8 @@ Components carry their own version numbers today:
 
 ### Added
 
-- **VPSGUI Terminal: remote port forwarding (`-R`)** beside local and dynamic. The server listens on its
+- **VPSGUI Terminal 0.5.1: saved port forwards** (Save for later, then Start from the list) and
+  **remote port forwarding (`-R`)** beside local and dynamic. The server listens on its
   loopback on a port you choose (0 lets it pick) and each connection it accepts is brought to a host and
   port on this computer. Stopping the forward cancels the listener on the server. The shared SSH connection
   now sits behind a read/write lock, because the pinned SSH library only sends the forward request through
