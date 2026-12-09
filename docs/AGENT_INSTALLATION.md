@@ -1,61 +1,31 @@
-# Linux VPS Agent Installation Guide
+# Agent installation
 
-The `vpsgui-agent` is a lightweight daemon written in Go/Rust that runs on your Linux VPS to stream hardware metrics, manage Docker sockets, inspect systemd services, and execute remote operations.
+The agent is a Node.js daemon (`agent/server.js`) that serves the API the console and the CLIs talk to on
+`127.0.0.1:46509`. There is no separate agent binary to download: it ships inside the Linux packages and the
+install tarball.
 
-## 1-Click Automated Linux Installer
-
-Run the following command in your Linux VPS terminal:
+## Recommended: the installer
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/NotGamerPratham/vpsgui/main/agent/install.sh | sudo bash
+curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-install.sh
 ```
 
-## Supported Operating Systems
+It installs the newest console release (`vX.Y.Z`), checks the SHA-256 of the download against `SHA256SUMS`,
+and sets up the `vpsgui-agent` systemd service and nginx. Pass `--version X.Y.Z` to choose a release.
 
-- **Ubuntu**: 20.04 LTS, 22.04 LTS, 24.04 LTS
-- **Debian**: 11 (Bullseye), 12 (Bookworm)
-- **CentOS / RHEL / AlmaLinux / Rocky Linux**: 8.x, 9.x
-- **Alpine Linux**: 3.16+
-- **Arch Linux**: Latest
+## From a package
 
-## Manual Installation via Systemd
+Take the `.deb` or `.rpm` for your architecture from the [releases page](https://github.com/NotGamerPratham/vpsgui/releases) (a `vX.Y.Z` release,
+not a `terminal-v...` one) and install it with your package manager. See [LINUX_INSTALLATION.md](LINUX_INSTALLATION.md).
 
-1. Download the latest `vpsgui-agent` binary release:
-   ```bash
-   sudo wget -O /usr/local/bin/vpsgui-agent https://github.com/vpsgui/vpsgui/releases/latest/download/vpsgui-agent-linux-amd64
-   sudo chmod +x /usr/local/bin/vpsgui-agent
-   ```
+## From source
 
-2. Create configuration directory:
-   ```bash
-   sudo mkdir -p /etc/vpsgui
-   ```
+```bash
+git clone https://github.com/NotGamerPratham/vpsgui && cd vpsgui
+npm install && npm run build
+sudo ./run.sh
+```
 
-3. Create the Systemd unit file `/etc/systemd/system/vpsgui-agent.service`:
-   ```ini
-   [Unit]
-   Description=VPSGUI Linux Infrastructure Telemetry Agent
-   After=network.target docker.service
-
-   [Service]
-   Type=simple
-   User=root
-   ExecStart=/usr/local/bin/vpsgui-agent --config /etc/vpsgui/agent.yaml
-   Restart=always
-   RestartSec=5s
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-
-4. Enable and start the agent service:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable vpsgui-agent
-   sudo systemctl start vpsgui-agent
-   ```
-
-5. Verify service health status:
-   ```bash
-   sudo systemctl status vpsgui-agent
-   ```
+`run.sh` copies the agent to `/opt/vpsgui/agent`, writes `agent.env` (the token and file roots) and enables the
+service. Re-running it on an existing install keeps the token. Supported systems and options are in
+[LINUX_INSTALLATION.md](LINUX_INSTALLATION.md) and the wiki's *Installation* page.

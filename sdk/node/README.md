@@ -104,6 +104,7 @@ for (const c of await client.docker.listContainers()) {
 | `client.databases` | `list()` |
 | `client.proxy` | `rules()` |
 | `client.terminal` | `exec(command)` |
+| `client.accounts` | `create({ username, password, role? })`, `list()`, `setRole(id, role)`, `remove(id)` |
 | top level | `health()`, `info()` |
 
 ## Errors

@@ -96,10 +96,18 @@ SSH tunnel. `vpsgui create` warns about this.
 | `GET /api/v1/auth/status` | `configured` (whether any account exists) and the minimum password length |
 | `POST /api/v1/auth/bootstrap` | create the first account (agent token required) |
 | `POST /api/v1/auth/accounts` | create an account at any time (agent token required; a session is refused) |
+| `GET /api/v1/auth/accounts` | list accounts (the token, or a signed-in owner or admin). No password hash is ever returned |
+| `PATCH /api/v1/auth/accounts/<id>` | change an account's role (`owner`, `admin`, `devops`, `developer`, `viewer`) |
+| `DELETE /api/v1/auth/accounts/<id>` | remove an account |
 | `POST /api/v1/auth/login` | sign in, sets the session cookie |
 | `POST /api/v1/auth/logout` | end the session |
 | `GET /api/v1/auth/me` | the signed-in user |
 | `POST /api/v1/auth/password` | change a password |
+
+A role change or a removal ends that account's sessions at once, so it takes effect now and not when the
+12 hour session runs out. The last owner cannot be removed or demoted, and nobody can remove the account
+they are signed in with (both answer 409). From code: `client.accounts.list()`, `setRole(id, role)` and
+`remove(id)` in the Node SDK, `list()`, `set_role(id, role)` and `remove(id)` in the Python SDK.
 
 (`GET /api/v1/users` is unrelated: it lists the **host's system users**, not dashboard accounts.)
 

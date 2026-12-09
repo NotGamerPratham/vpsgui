@@ -118,7 +118,7 @@ line to add rather than editing your main nginx config.
 ## From a downloaded package
 
 Take the file for `dpkg --print-architecture` / `uname -m` from the
-[latest release](https://github.com/NotGamerPratham/vpsgui/releases/latest):
+[newest console release](https://github.com/NotGamerPratham/vpsgui/releases) (a `vX.Y.Z` tag, not a `terminal-v...` one):
 
 ```bash
 sudo apt install ./vpsgui_<version>_<arch>.deb

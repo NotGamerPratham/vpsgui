@@ -41,6 +41,9 @@ locked out.
 | GET | `/api/v1/agent/info` | agent version and runtime details |
 | POST | `/api/v1/auth/bootstrap` | create the first dashboard account (token required, only while none exists) |
 | POST | `/api/v1/auth/accounts` | create a dashboard account at any time (agent token required, not a session) |
+| GET | `/api/v1/auth/accounts` | list dashboard accounts, never a password hash (agent token, or an owner or admin session) |
+| PATCH | `/api/v1/auth/accounts/<id>` | change an account's role, body `{"role": "viewer"}` (same callers). It signs that account out at once. 409 if it would leave no owner |
+| DELETE | `/api/v1/auth/accounts/<id>` | remove an account and end its sessions. 409 for the last owner or the account you are signed in with |
 | POST | `/api/v1/auth/login` | sign in |
 | POST | `/api/v1/auth/logout` | sign out |
 | GET | `/api/v1/auth/me` | the signed-in user |

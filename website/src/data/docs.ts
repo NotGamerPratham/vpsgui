@@ -429,7 +429,7 @@ vpsgui health`,
     blocks: [
       {
         kind: 'p',
-        text: 'The console is an ordinary client of the same API. There are five SDKs, all named `vpsgui`. The Node and Python SDKs cover every endpoint. The Go, Rust and Java SDKs have typed calls for the common ones (telemetry, processes, Docker, files, exec, accounts) and a raw-JSON call for the rest. Every one reads the token from the environment.',
+        text: 'The console is an ordinary client of the same API. There are five SDKs, all named `vpsgui`. The Node and Python SDKs cover every endpoint. The Go, Rust and Java SDKs have typed calls for the common ones (telemetry, processes, Docker, files, exec, accounts) and a raw-JSON call for the rest. Every one reads the token from the environment. Accounts can be listed, re-roled and removed (`accounts.list`, `setRole`, `remove`) as well as created; a change signs that account out at once and the last owner is protected.',
       },
       {
         kind: 'table',
@@ -529,7 +529,7 @@ for ct in c.containers()? {
           'Each connection writes its steps into the tab as they happen (lookup, each address tried, handshake, server key, sign-in, shell), and a failure says what to check, with Retry and Copy details.',
           'Per host: a jump host (ssh -J, up to three hops; the jump host signs in with its saved key), a SOCKS5 or HTTP CONNECT proxy without a password, an OpenSSH certificate, agent forwarding (off unless turned on), a startup snippet, environment variables and a UTF-8 locale. Not supported: FIDO2 keys, passkeys, Mosh.',
           'Since 0.5.0 (desktop): local shells, WSL distributions and serial ports open as tabs beside SSH sessions; right-click copies a selection or pastes; snippets have a right-click menu with Run in all tabs; and port forwarding covers local (-L) and dynamic SOCKS5 (-D). Since 0.5.1, remote (-R) is there too (the server listens and each connection comes to this computer), and forwards can be saved per host and started again with one click.',
-          'Updates install themselves from 0.4.0 (Windows, macOS, Linux AppImage): one click downloads the new version, checks its signature against the key built into the app, installs it and restarts. A .deb/.rpm install opens the installer instead, and Android opens the new APK.',
+          'Updates install themselves from 0.4.0 (Windows, macOS, Linux AppImage). From 0.6.0 the Update button is hidden until a newer version exists (the app checks at start and every six hours); one click then downloads it, checks its signature against the key built into the app, installs it and restarts. A .deb/.rpm install opens the installer instead, and Android opens the new APK.',
           'Also: SFTP, a Keychain for SSH keys, scheduled commands that keep the computer awake while they wait, a one-click VPSGUI install on the connected host, and keyboard shortcuts (Ctrl+/ lists them).',
         ],
       },

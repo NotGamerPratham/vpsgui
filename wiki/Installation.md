@@ -42,7 +42,7 @@ never overwritten. `/var/backups/vpsgui` is never touched by any install, upgrad
 ## From a downloaded package
 
 Take the file for your architecture from the
-[latest release](https://github.com/NotGamerPratham/vpsgui/releases/latest):
+[newest console release](https://github.com/NotGamerPratham/vpsgui/releases) (a `vX.Y.Z` tag, not a `terminal-v...` one):
 
 ```bash
 sudo apt install ./vpsgui_<version>_<arch>.deb
@@ -62,7 +62,7 @@ curl -fsSLo vpsgui-install.sh https://vpsgui.dev/install.sh && sudo sh vpsgui-in
 
 From a terminal with no options it opens a text interface (arrow keys, Enter, q) with: install or upgrade, a specific version, remove, or
 remove and delete data). Any option, or no terminal, skips the menu; `-y` installs the latest release
-without asking. The script stays on disk as `vpsgui-install.sh`, so you can read it before or after
+without asking. With no `--version` it installs the newest `vX.Y.Z` console release (desktop `terminal-v...` releases are ignored); pass `--version X.Y.Z` to pick one. The script stays on disk as `vpsgui-install.sh`, so you can read it before or after
 it runs; it is deliberately not piped into `sudo sh`. It checks systemd, glibc and the CPU, installs nginx, openssl and
 curl with the distribution's package manager (`apt`, `dnf`, `yum`, `zypper` or `pacman`), downloads
 the matching tarball, **verifies its SHA-256** against the release's `SHA256SUMS`, unpacks it and

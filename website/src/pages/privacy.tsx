@@ -61,7 +61,7 @@ const SECTIONS: Array<{
     paragraphs: [
       'VPSGUI Terminal opens direct SSH connections from your device to the servers you configure. There is no cloud relay, sync service, or telemetry pipeline operated by VPSGUI.',
       'Host profiles, snippets, command history and UI preferences are stored locally on your device. SSH passwords and key passphrases are prompted at connection time and never saved to disk; private keys are remembered by local file path and never copied or uploaded.',
-      'When you check for updates, the app makes an unauthenticated read-only request to GitHub’s Releases API to check whether a newer terminal-v* tag has been published.',
+      'The app checks for updates when it starts and every few hours: it makes an unauthenticated read-only request to the update feed and GitHub’s Releases API to see whether a newer terminal-v* tag has been published. Nothing identifying is sent.',
     ],
   },
   {

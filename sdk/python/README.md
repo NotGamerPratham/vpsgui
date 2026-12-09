@@ -91,6 +91,7 @@ with VpsguiClient(
 | `client.databases` | `list()` |
 | `client.proxy` | `rules()` |
 | `client.terminal` | `exec(command)` |
+| `client.accounts` | `create(username, password, role=None)`, `list()`, `set_role(id, role)`, `remove(id)` |
 | top level | `health()`, `info()`, `close()` |
 
 ## Errors

@@ -54,7 +54,8 @@ secret. Anything the table does not name needs `admin` or `owner`, so a new endp
 roles until someone classifies it. The agent token is not a role and can do everything.
 
 `vpsgui create <username> --role <role>` (or `POST /api/v1/auth/accounts`, agent token required) adds one;
-see [[Authentication]].
+see [[Authentication]]. An owner, an admin or the token can also list accounts, change a role and remove an
+account; either change signs that account out immediately, and the last owner is protected.
 
 **The console does not hold the agent token.** After sign-in it uses the session cookie, which a script on
 the page cannot read. The token is typed once, to create the first account, and is not stored.
