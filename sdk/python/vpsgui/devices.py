@@ -73,6 +73,12 @@ def _device_file(name: str) -> Path:
     return devices_dir() / f"{valid_name(name)}.json"
 
 
+def check_proxy_host(host: str) -> None:
+    """ssh runs ProxyCommand through the shell, so a proxy host is only a hostname or an IP address."""
+    if not re.match(r"^[A-Za-z0-9.-]+$", host) and not re.match(r"^\[[0-9A-Fa-f:.]+\]$", host):
+        raise ValueError(f'"{host}" is not a valid proxy host.')
+
+
 def check_device(d: Dict[str, Any]) -> None:
     valid_name(d.get("name", ""))
     if not str(d.get("host", "")).strip():
@@ -88,6 +94,8 @@ def check_device(d: Dict[str, Any]) -> None:
         raise ValueError(f'"{d["username"]}" is not a valid username.')
     if d.get("auth") == "key" and not d.get("keyPath"):
         raise ValueError("Key authentication needs --key <path>.")
+    if d.get("proxy"):
+        check_proxy_host(str(d["proxy"].get("host", "")))
 
 
 def read_device(name: str) -> Optional[Dict[str, Any]]:
@@ -146,6 +154,7 @@ def parse_proxy(text: str) -> Dict[str, Any]:
     m = re.match(r"^(socks5|http)://([^:/\s]+):(\d{1,5})$", text.strip(), re.I)
     if not m:
         raise ValueError("Proxy looks like socks5://host:1080 or http://host:3128.")
+    check_proxy_host(m.group(2))
     return {"kind": m.group(1).lower(), "host": m.group(2), "port": int(m.group(3))}
 
 

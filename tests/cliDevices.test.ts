@@ -178,6 +178,10 @@ describe('parsers', () => {
   it('parses proxies and env lists', () => {
     expect(parseProxy('socks5://h:1080')).toEqual({ kind: 'socks5', host: 'h', port: 1080 });
     expect(() => parseProxy('ftp://h:1')).toThrow();
+    // ssh runs ProxyCommand through a shell: nothing but a hostname or an IP may get through.
+    expect(() => parseProxy('socks5://x;touch${IFS}pwned;y:1080')).toThrow(/proxy host/);
+    expect(() => parseProxy('http://`id`:1')).toThrow(/proxy host/);
+    expect(parseProxy('socks5://proxy-1.example.com:1080').host).toBe('proxy-1.example.com');
     expect(parseEnv('A=1,B=two=2')).toEqual({ A: '1', B: 'two=2' });
     expect(() => parseEnv('1BAD=x')).toThrow();
   });

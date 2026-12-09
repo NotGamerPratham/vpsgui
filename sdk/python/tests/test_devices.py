@@ -140,6 +140,9 @@ def test_parsers_and_ipv6():
     assert dev.parse_proxy("socks5://h:1080") == {"kind": "socks5", "host": "h", "port": 1080}
     with pytest.raises(ValueError):
         dev.parse_proxy("ftp://h:1")
+    # ssh runs ProxyCommand through a shell: nothing but a hostname or an IP may get through.
+    with pytest.raises(ValueError, match="proxy host"):
+        dev.parse_proxy("socks5://x;touch${IFS}pwned;y:1080")
     assert dev.parse_env("A=1,B=two=2") == {"A": "1", "B": "two=2"}
     with pytest.raises(ValueError):
         dev.parse_env("1BAD=x")

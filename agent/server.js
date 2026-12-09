@@ -3831,7 +3831,10 @@ async function handleRequest(req, res)
   }
 
   const ip = clientIp(req);
-  if (isLockedOut(ip)) {
+  // A lockout stops guessing, so it must not stop someone who already holds a valid session or token:
+  // once the failure table is full, strangers share the proxy's bucket, and without this exception
+  // anyone with enough source addresses could lock every signed-in user out.
+  if (isLockedOut(ip) && !authenticateRequest(req)) {
     sendJson(res, 429, { error: 'Too many failed authentication attempts. Try again later.' });
     return;
   }

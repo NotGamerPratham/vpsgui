@@ -133,6 +133,13 @@ export async function removeDevice(name: string): Promise<boolean> {
   }
 }
 
+/** ssh runs ProxyCommand through the shell, so a proxy host is only ever a hostname or an IP address. */
+export function checkProxyHost(host: string): void {
+  if (!/^[A-Za-z0-9.-]+$/.test(host) && !/^\[[0-9A-Fa-f:.]+\]$/.test(host)) {
+    throw new Error(`"${host}" is not a valid proxy host.`);
+  }
+}
+
 export function checkDevice(d: Device): void {
   validName(d.name);
   if (!d.host.trim()) throw new Error('A device needs a host.');
@@ -141,6 +148,7 @@ export function checkDevice(d: Device): void {
   if (/[\s'"`$;&|<>]/.test(d.host)) throw new Error(`"${d.host}" is not a valid host.`);
   if (/[\s'"`$;&|<>]/.test(d.username)) throw new Error(`"${d.username}" is not a valid username.`);
   if (d.auth === 'key' && !d.keyPath) throw new Error('Key authentication needs --key <path>.');
+  if (d.proxy) checkProxyHost(d.proxy.host);
 }
 
 export async function readSnippets(): Promise<Snippet[]> {
@@ -164,6 +172,7 @@ export async function writeSnippets(list: Snippet[]): Promise<void> {
 export function parseProxy(input: string): Proxy {
   const m = /^(socks5|http):\/\/([^:/\s]+):(\d{1,5})$/i.exec(input.trim());
   if (!m) throw new Error('Proxy looks like socks5://host:1080 or http://host:3128.');
+  checkProxyHost(m[2]);
   return { kind: m[1].toLowerCase() as Proxy['kind'], host: m[2], port: Number(m[3]) };
 }
 

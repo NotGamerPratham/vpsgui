@@ -472,11 +472,8 @@ impl Store {
         let tmp = path.with_extension("json.tmp");
         let io = |p: &Path, source| StoreError::Io { path: p.display().to_string(), source };
         let text = serde_json::to_string_pretty(value).map_err(|e| StoreError::Invalid(e.to_string()))?;
-        {
-            let mut f = fs::File::create(&tmp).map_err(|e| io(&tmp, e))?;
-            f.write_all(text.as_bytes()).map_err(|e| io(&tmp, e))?;
-            f.sync_all().map_err(|e| io(&tmp, e))?;
-        }
+        // Saved hosts, jump hosts, forwards and trusted keys are the user's alone: 0600, like the keys.
+        write_private_file(&tmp, text.as_bytes())?;
         fs::rename(&tmp, &path).map_err(|e| io(&path, e))
     }
 
