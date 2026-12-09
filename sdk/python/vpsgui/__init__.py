@@ -8,6 +8,6 @@ Repository: https://github.com/NotGamerPratham/vpsgui
 
 from vpsgui.client import VpsguiClient, VpsguiError
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 __author__ = "NotGamerPratham"
 __all__ = ["VpsguiClient", "VpsguiError"]

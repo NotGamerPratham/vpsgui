@@ -14,12 +14,16 @@ Components carry their own version numbers today:
 
 | Component | Version | Where it is defined |
 |---|---|---|
-| Agent | 1.9.0 | `AGENT_VERSION` in `agent/server.js` |
-| Node SDK and CLI (`vpsgui`) | 1.4.0 | `sdk/node/package.json` |
+| Agent | 1.10.0 | `AGENT_VERSION` in `agent/server.js` |
+| Node SDK and CLI (`vpsgui`) | 1.5.0 | `sdk/node/package.json` |
 | Console | 1.0.0 | `package.json` |
 | Website | 1.0.0 | `website/package.json` |
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-09
+
+First console release: agent 1.10.0, `vpsgui` CLI and SDKs 1.5.0, VPSGUI Terminal 0.6.0.
 
 ### Fixed
 

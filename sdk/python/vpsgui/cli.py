@@ -35,7 +35,7 @@ from vpsgui.config import (
     write_config,
 )
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 # ---------------------------------------------------------------------------
 # Output

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vpsgui"
-version = "1.4.0"
+version = "1.5.0"
 description = "Official CLI and Python SDK for the VPSGUI agent - sign in to a host, read telemetry, run commands, and drive Docker, files, security and backups."
 readme = "README.md"
 license = "MIT"
