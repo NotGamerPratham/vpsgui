@@ -45,7 +45,7 @@ export function mountSponsor(root: HTMLElement, api: Api): void {
 }
 
 /**
- * The update button.
+ * The update button. It is shown only when a newer version exists; with none it is hidden.
  *
  * On a desktop it is a full update: it asks the update feed for a newer release, then one click
  * downloads it, checks its signature against the key built into the app (a file that does not match
@@ -60,13 +60,14 @@ export function mountUpdate(button: HTMLButtonElement, api: Api, beforeRestart: 
   let available: string | null = null;
   let pending: Update | null = null;
   let busy = false;
-  const label = h('span', { text: 'Check for updates' });
+  const label = h('span', { text: '' });
   button.replaceChildren(icon('download', 15), label);
+  // Hidden (see style.css) until a check finds a newer version: there is nothing to press before that.
+  button.dataset.state = 'idle';
 
   const set = (version: string | null) => {
     available = version;
-    label.textContent = version ? `Update to ${version}` : 'Check for updates';
-    // On a phone the label is hidden until an update is available; the name stays for screen readers.
+    label.textContent = version ? `Update to ${version}` : '';
     button.setAttribute('aria-label', label.textContent);
     button.dataset.state = version ? 'available' : 'idle';
   };
@@ -79,7 +80,7 @@ export function mountUpdate(button: HTMLButtonElement, api: Api, beforeRestart: 
     return latest && isNewer(latest, APP_VERSION) ? latest : null;
   }
 
-  async function checkNow(loud: boolean): Promise<void> {
+  async function checkNow(): Promise<void> {
     button.disabled = true;
     try {
       pending = null;
@@ -96,9 +97,8 @@ export function mountUpdate(button: HTMLButtonElement, api: Api, beforeRestart: 
         found = await latestFromGitHub();
       }
       set(found);
-      if (loud) toast(found ? `Version ${found} is available.` : `You are on the latest version (${APP_VERSION}).`);
     } catch {
-      if (loud) toast('Could not check for updates. Check your connection.');
+      // Offline or rate limited: stay as we were and try again at the next check.
     } finally {
       button.disabled = false;
     }
@@ -136,8 +136,12 @@ export function mountUpdate(button: HTMLButtonElement, api: Api, beforeRestart: 
   button.addEventListener('click', () => {
     if (busy) return;
     if (available) void install();
-    else void checkNow(true);
   });
   button.title = `VPSGUI Terminal ${APP_VERSION}`;
-  void checkNow(false);
+  void checkNow();
+  // A window left open for days still finds out: look again every few hours. Once the button shows
+  // there is nothing more to look for, and a download in flight must not be interrupted.
+  window.setInterval(() => {
+    if (!available && !busy) void checkNow();
+  }, 6 * 60 * 60 * 1000);
 }

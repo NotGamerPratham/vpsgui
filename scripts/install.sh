@@ -361,8 +361,10 @@ ART
       die "VPSGUI_BASE_URL is set, so --version X.Y.Z is required."
     fi
     if [ -z "${VERSION}" ]; then
-      # /releases/latest redirects to /releases/tag/vX.Y.Z; read the tag from the redirect target.
-      VERSION="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" | sed -n 's#.*/tag/v\{0,1\}##p')"
+      # Not /releases/latest: this repository also publishes desktop app releases (terminal-vX.Y.Z),
+      # and GitHub's "latest" may be one of those. Read the release list and take the newest console
+      # release, whose tag is a bare vX.Y.Z.
+      VERSION="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases?per_page=100" 2>/dev/null | sed -n 's#.*"tag_name": *"v\([0-9][^"]*\)".*#\1#p' | head -n 1)"
       [ -n "${VERSION}" ] || die "no published release found at https://github.com/${REPO}/releases (or GitHub could not be reached). Pass --version X.Y.Z, or install from source: https://github.com/${REPO}#setup"
       valid_version "${VERSION}" || die "GitHub returned an unexpected release name '${VERSION}'; pass --version X.Y.Z."
     fi

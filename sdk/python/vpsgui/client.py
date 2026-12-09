@@ -411,3 +411,18 @@ class _Accounts(_Resource):
         if role:
             body["role"] = role
         return self._c.request("POST", "/auth/accounts", body)["user"]
+
+    def list(self) -> List[Dict[str, Any]]:
+        """Every dashboard account (never a password hash). Needs the agent token or an owner or admin session."""
+        return self._c.request("GET", "/auth/accounts")["users"]
+
+    def set_role(self, account_id: str, role: str) -> None:
+        """Change an account's role. It takes effect at once: that account signs in again.
+
+        HTTP 409 if it would leave the host without an owner.
+        """
+        self._c.request("PATCH", f"/auth/accounts/{account_id}", {"role": role})
+
+    def remove(self, account_id: str) -> None:
+        """Remove an account and end its sessions. HTTP 409 for the last owner or your own account."""
+        self._c.request("DELETE", f"/auth/accounts/{account_id}")

@@ -116,3 +116,31 @@ describe('SDK accounts.create', () => {
     await expect(client().accounts.create({ username: 'bob', password: 'short' })).rejects.toBeInstanceOf(VpsguiError);
   });
 });
+
+describe('SDK account management', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists, re-roles and removes accounts with the right methods and paths', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ users: [{ id: 'u1', username: 'alice', role: 'admin' }], success: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new VpsguiClient({ baseUrl: 'http://127.0.0.1:46509/api/v1', token: 'tok' });
+
+    expect(await client.accounts.list()).toEqual([{ id: 'u1', username: 'alice', role: 'admin' }]);
+    await client.accounts.setRole('u1', 'viewer');
+    await client.accounts.remove('u1');
+
+    const seen = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>).map(([url, init]) => [init.method, url]);
+    expect(seen).toEqual([
+      ['GET', 'http://127.0.0.1:46509/api/v1/auth/accounts'],
+      ['PATCH', 'http://127.0.0.1:46509/api/v1/auth/accounts/u1'],
+      ['DELETE', 'http://127.0.0.1:46509/api/v1/auth/accounts/u1'],
+    ]);
+    const patch = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>)[1][1];
+    expect(JSON.parse(String(patch.body))).toEqual({ role: 'viewer' });
+  });
+});

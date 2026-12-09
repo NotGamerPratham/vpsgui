@@ -21,6 +21,15 @@ Components carry their own version numbers today:
 
 ## [Unreleased]
 
+### Fixed
+
+- **Installer**: `vpsgui.dev/install.sh` read GitHub's "latest" release, which became a desktop app release (`terminal-v0.5.2`) and stopped it with "unexpected release name". It now takes the newest console release (`vX.Y.Z`) and ignores `terminal-v*` ones.
+- **Terminal**: the update button is hidden until a newer version exists, instead of always showing "Check for updates". The app looks quietly at start and every six hours.
+
+### Added
+
+- **Agent**: `GET /auth/accounts`, `PATCH /auth/accounts/<id>` (role) and `DELETE /auth/accounts/<id>`, for the agent token or an owner or admin session. A role change or removal ends that account's sessions at once, and the last owner cannot be removed or demoted. Node and Python SDKs: `accounts.list`, `setRole` / `set_role`, `remove`.
+
 ### Security
 
 - **VPSGUI Terminal 0.5.2**: every store file (hosts, settings, saved forwards) is now written `0600`, not only the keys.

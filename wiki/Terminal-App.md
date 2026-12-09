@@ -11,7 +11,7 @@ server that runs `sshd`; the server does not need VPSGUI on it.
 ## What it looks like
 
 The app opens on a **start page**: your hosts as cards, with tabs for Keychain, Snippets, History and
-Themes, buttons for SFTP and Settings, a *Check for updates* button, and a sponsor banner you can close
+Themes, buttons for SFTP and Settings, an *Update* button that appears only when a newer version exists, and a sponsor banner you can close
 for good. A fresh install has no hosts and no snippets: nothing is pre-filled.
 
 Connecting opens the **terminal view**: the terminal, a bar along the top (back to hosts, SFTP,
@@ -96,8 +96,8 @@ Not supported: FIDO2 security keys, passkeys ("SSH ID") and Mosh.
 - **Snippets, right-click**: Run, Edit, Run in all tabs (asks first), Paste (types it without Enter), Copy,
   View more, Remove.
 - **Broadcast**: with two or more tabs open, type into all of them at once.
-- **Updates** (from 0.4.0): on Windows, macOS and the Linux AppImage, *Check for updates* finds a newer
-  release and one click downloads it, checks its signature against the key built into the app (a file
+- **Updates** (from 0.4.0): on Windows, macOS and the Linux AppImage, an *Update to X.Y.Z* button appears (the app checks at start and every few hours)
+  when a newer release exists; one click downloads it, checks its signature against the key built into the app (a file
   that does not match is refused), installs it and restarts the app. It asks first when sessions are
   open or commands are scheduled, because the restart ends them. A `.deb` or `.rpm` install opens the
   new installer instead, and Android opens the new APK, which Android's installer takes from there.

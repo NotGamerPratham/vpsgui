@@ -112,3 +112,17 @@ def test_needs_a_saved_login(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("VPSGUI_AGENT_TOKEN", raising=False)
     assert run(["create", "alice", "a long enough password"]) == 1
     assert "Not signed in" in capsys.readouterr().err
+
+
+def test_account_management_calls(agent):
+    calls, state = agent
+    client = VpsguiClient(base_url="http://127.0.0.1:46509/api/v1", token="tok")
+    state["reply"] = {"users": [{"id": "u1", "username": "alice", "role": "admin"}]}
+    assert client.accounts.list() == [{"id": "u1", "username": "alice", "role": "admin"}]
+    client.accounts.set_role("u1", "viewer")
+    client.accounts.remove("u1")
+    assert calls == [
+        ("GET", "/auth/accounts", None, "tok"),
+        ("PATCH", "/auth/accounts/u1", {"role": "viewer"}, "tok"),
+        ("DELETE", "/auth/accounts/u1", None, "tok"),
+    ]

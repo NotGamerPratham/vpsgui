@@ -4008,6 +4008,76 @@ async function handleRequest(req, res)
     return;
   }
 
+  // ---- Account management: list, change a role, remove ----
+  // Allowed to the agent token (the CLI and SDKs) or to a signed-in owner or admin. Everything else,
+  // including a viewer's own session, is refused, because an account's role is what the agent enforces
+  // on every other request.
+  const accountRoute = pathname === '/api/v1/auth/accounts' ? { id: null } : /^\/api\/v1\/auth\/accounts\/([0-9a-f-]{36})$/.exec(pathname) ? { id: RegExp.$1 } : null;
+  if (accountRoute && ((method === 'GET' && accountRoute.id === null) || (accountRoute.id !== null && (method === 'DELETE' || method === 'PATCH')))) {
+    const who = authenticateRequest(req);
+    if (!who) {
+      sendJson(res, 401, { error: 'Sign in, or send the agent token' });
+      return;
+    }
+    if (who.kind === 'session' && !roleAllows(who.user.role, 'admin')) {
+      sendJson(res, 403, { error: 'Only an owner or admin can manage accounts' });
+      return;
+    }
+
+    if (method === 'GET') {
+      const users = await readUsers();
+      sendJson(res, 200, {
+        users: users.map((u) => ({ id: u.id, username: u.username, role: u.role, createdAt: u.createdAt, updatedAt: u.updatedAt })),
+      });
+      return;
+    }
+
+    let wantedRole;
+    if (method === 'PATCH') {
+      const parsed = await parseJsonBody(req, 8 * 1024);
+      if (parsed.error) {
+        sendJson(res, parsed.status, { error: parsed.error });
+        return;
+      }
+      wantedRole = parsed.body?.role;
+      if (!ACCOUNT_ROLES.includes(wantedRole)) {
+        sendJson(res, 400, { error: `Role must be one of: ${ACCOUNT_ROLES.join(', ')}` });
+        return;
+      }
+    }
+
+    const outcome = await withUsersLock(async () => {
+      const users = await readUsers();
+      const index = users.findIndex((u) => u.id === accountRoute.id);
+      if (index < 0) return { status: 404, error: 'No such account' };
+      const target = users[index];
+      const owners = users.filter((u) => u.role === 'owner').length;
+      const losesOwner = target.role === 'owner' && (method === 'DELETE' || wantedRole !== 'owner');
+      if (losesOwner && owners <= 1) {
+        return { status: 409, error: 'This is the last owner. Make another account an owner first.' };
+      }
+      if (method === 'DELETE') {
+        if (who.kind === 'session' && who.user.userId === target.id) {
+          return { status: 409, error: 'You cannot remove the account you are signed in with.' };
+        }
+        await writeUsers(users.filter((u) => u.id !== target.id));
+      } else {
+        users[index] = { ...target, role: wantedRole, updatedAt: new Date().toISOString() };
+        await writeUsers(users);
+      }
+      return { target };
+    });
+    if (outcome.error) {
+      sendJson(res, outcome.status, { error: outcome.error });
+      return;
+    }
+    // Either change must take effect now, not when the 12 hour session runs out.
+    destroySessionsForUser(outcome.target.id);
+    console.log(`[VPSGUI Agent] Dashboard account ${method === 'DELETE' ? 'removed' : `set to ${wantedRole}`}: ${outcome.target.username}`);
+    sendJson(res, 200, { success: true });
+    return;
+  }
+
   if (method === 'POST' && pathname === '/api/v1/auth/logout') {
     destroySession(parseCookies(req)[SESSION_COOKIE]);
     clearSessionCookie(res, req);

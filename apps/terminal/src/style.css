@@ -208,6 +208,7 @@ body[data-view="settings"] #toggle { display: none; }
 .home-title .who { color: #3ddc84; }
 .home-title .dollar { margin: 0 6px 0 2px; color: var(--muted); }
 .updatebtn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); transition: color 0.15s, border-color 0.15s, transform 0.1s; }
+#update:not([data-state="available"]) { display: none; }
 .updatebtn:hover:not(:disabled) { color: var(--fg); }
 .updatebtn:active:not(:disabled) { transform: scale(0.97); }
 .updatebtn:disabled { opacity: 0.6; cursor: default; }

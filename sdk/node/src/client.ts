@@ -27,6 +27,7 @@ import type {
   PackagesResult,
   AccountInput,
   Account,
+  AccountRole,
   AgentInfo,
   CommandResult,
   MutationResult,
@@ -116,7 +117,7 @@ export class VpsguiClient {
   }
 
   /** @internal */
-  async request<T>(method: 'GET' | 'POST', endpoint: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  async request<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', endpoint: string, body?: unknown, timeoutMs?: number): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs ?? this.timeout);
 
@@ -428,5 +429,24 @@ class AccountsResource extends Resource {
   async create(input: AccountInput): Promise<Account> {
     const res = await this.client.request<{ user: Account }>('POST', '/auth/accounts', input);
     return res.user;
+  }
+
+  /** Every dashboard account (never a password hash). Needs the agent token or an owner or admin session. */
+  async list(): Promise<Account[]> {
+    const res = await this.client.request<{ users: Account[] }>('GET', '/auth/accounts');
+    return res.users;
+  }
+
+  /**
+   * Change an account's role. It takes effect at once: that account's sessions end and it signs in
+   * again. HTTP 409 if it would leave the host without an owner.
+   */
+  async setRole(id: string, role: AccountRole): Promise<void> {
+    await this.client.request('PATCH', `/auth/accounts/${encodeURIComponent(id)}`, { role });
+  }
+
+  /** Remove an account and end its sessions. HTTP 409 for the last owner, or the account you are signed in with. */
+  async remove(id: string): Promise<void> {
+    await this.client.request('DELETE', `/auth/accounts/${encodeURIComponent(id)}`);
   }
 }
