@@ -2,7 +2,7 @@
 
 A small SSH terminal for your servers. One app for Windows, macOS, Linux, Android and iOS. It lives in
 [`apps/terminal`](https://github.com/NotGamerPratham/vpsgui/tree/main/apps/terminal). The current
-release is **0.5.2**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
+release is **0.6.0**: download it from [vpsgui.dev/download](https://vpsgui.dev/download).
 
 It is a separate thing from the console's terminal. The console runs commands **through the agent over
 HTTP** (no interactive programs, no SSH). VPSGUI Terminal is a **real SSH client**, so it works with any
@@ -186,7 +186,8 @@ keep-awake guard), one run against a real OpenSSH server, and 40 interface tests
 
 | Version | What it brought |
 |---|---|
-| **0.5.2** | Every store file is written private (0600), not only the key files. |
+| **0.6.0** | The update button appears only when a newer version exists. |
+| 0.5.2 | Every store file is written private (0600), not only the key files. |
 | 0.5.1 | Remote (`-R`) port forwarding; forwards saved per host and started with one click. |
 | 0.5.0 | Local, WSL and serial terminals; SOCKS5 (`-D`) forwarding; right-click to copy and paste; a right-click menu for snippets (including Run in all tabs); a tab strip with icons and a + button; shortcuts for new terminal, forwarding, clear, select all, panel and text size. |
 | 0.4.0 | One-click updates (download, signature check, install, restart) on Windows, macOS and the Linux AppImage; layout fixed for phones and narrow windows; Android APK signed with the project's key. |

@@ -334,9 +334,9 @@ panel: **Hosts**, **Snippets** (click to type a saved command, the play button a
 
 | Platform | Get it | State |
 |---|---|---|
-| Windows | [vpsgui.dev/download](https://vpsgui.dev/download) (`.exe` or `.msi`) | 0.5.2 released; run on Windows 11. |
-| macOS, Linux | `.dmg` (Apple silicon or Intel); AppImage, `.deb` or `.rpm` | 0.5.2 released, built by CI. |
-| Android | Universal `.apk` (arm64, armv7, x86, x86_64) | 0.5.2 released, signed with the project's key; not yet run on a device by the maintainer. |
+| Windows | [vpsgui.dev/download](https://vpsgui.dev/download) (`.exe` or `.msi`) | 0.6.0 released; run on Windows 11. |
+| macOS, Linux | `.dmg` (Apple silicon or Intel); AppImage, `.deb` or `.rpm` | 0.6.0 released, built by CI. |
+| Android | Universal `.apk` (arm64, armv7, x86, x86_64) | 0.6.0 released, signed with the project's key; not yet run on a device by the maintainer. |
 | iOS | `bun run tauri ios build` on a Mac with an Apple Developer account | Not built. Needs the publisher's credentials. |
 
 **Security**
