@@ -21,6 +21,12 @@ Components carry their own version numbers today:
 
 ## [Unreleased]
 
+### Security
+
+- **VPSGUI Terminal 0.5.2**: every store file (hosts, settings, saved forwards) is now written `0600`, not only the keys.
+- **Agent**: a full failed-login table no longer blocks users who are already signed in; they are checked by session or token first.
+- **CLI (Node and Python)**: a proxy host must be a hostname or IP address, which closes shell injection through `ProxyCommand` in a device file.
+
 ### Added
 
 - **VPSGUI Terminal 0.5.1: saved port forwards** (Save for later, then Start from the list) and
